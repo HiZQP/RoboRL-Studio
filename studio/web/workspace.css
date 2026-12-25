@@ -770,6 +770,12 @@ td.pos,.deltaBadge.pos{color:#0c736b}
 .modelActionCard,.modelEmptyCard,.modelPanelCard{margin:0!important;padding:13px 16px!important;min-width:0}
 .modelHeroGold{background:linear-gradient(180deg,#fffdf4 0%,#fff7e0 100%)!important;border:1px solid #e6cf8b!important;box-shadow:0 2px 6px #9e771512!important;padding:13px 18px!important}
 .modelHeroGold .insSubLine{color:#5e5030}
+.modelHeroSelected{background:linear-gradient(180deg,#ffffff 0%,#f5f9fe 100%)!important;border:1px solid #bfd7ef!important;box-shadow:0 2px 6px #1165bc0e!important;padding:13px 18px!important}
+.modelHeroSelected .insSubLine{color:#4a6275}
+.insTopRight{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.selModelPill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#e8f3ff;border:1px solid #b5d4f4;color:#0e57a5;font-size:11.5px;font-weight:700}
+.bestJumpBtn{display:inline-flex;align-items:center;gap:4px;min-height:26px!important;height:26px;padding:0 10px!important;border-radius:999px!important;background:#fff8e1!important;border:1px solid #e2c26d!important;color:#7a5200!important;font-size:12px!important;font-weight:600;cursor:pointer}
+.bestJumpBtn:hover{background:#ffefba!important;border-color:#cfa53a!important;color:#5a3b00!important}
 .modelsInspectorWrap{display:flex;flex-direction:column;gap:12px;min-width:0}
 .insHeroStack{display:flex;flex-direction:column;gap:6px;min-width:0}
 .insHeroTopRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -805,6 +811,10 @@ td.pos,.deltaBadge.pos{color:#0c736b}
 .mItem.selected{border-color:#1165bc;background:#edf6ff;box-shadow:0 0 0 2px #1165bc20}
 .mItem.isBest:not(.selected){border-color:#e0c982;background:#fffdf6}
 .mItemHead{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.mItemHeadBtns{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}
+.mDelIconBtn{width:22px;height:22px;min-height:22px!important;padding:0!important;border:0!important;border-radius:4px;background:transparent!important;color:#8aa0b2;font-size:12px;line-height:1;opacity:0;transition:opacity .12s,color .12s,background .12s}
+.mItem:hover .mDelIconBtn,.mItem.selected .mDelIconBtn,.mDelIconBtn:focus-visible{opacity:1}
+.mDelIconBtn:hover{background:#ffeae4!important;color:#b42318!important}
 .mItemTitle{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;min-width:0;overflow:hidden;font-size:13px;font-weight:700;color:#14293d}
 .mItemTitle>span:first-child{white-space:nowrap;flex-shrink:0}
 .mItemTitle .bestPill{flex-shrink:0;font-size:10.5px;padding:1px 6px}

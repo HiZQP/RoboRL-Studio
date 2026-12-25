@@ -3084,8 +3084,9 @@
     const sortBy = $("modelSort").value;
     const onlyStar = $("starOnly").checked;
     const all = sortedModels(sortBy);
-    const scored = sortedModels("score").filter((m) => num(m.eval_score));
-    const best = scored[0] || all.find((m) => m.starred) || all[0] || null;
+    const allByScore = sortedModels("score");
+    const scored = allByScore.filter((m) => num(m.eval_score));
+    const best = scored[0] || allByScore.find((m) => m.starred) || allByScore[0] || null;
     const shown = onlyStar ? all.filter((m) => m.starred) : all;
 
     // Auto-select best model on entry or if current selection disappeared
@@ -3124,7 +3125,10 @@
             ${isBest ? '<span class="bestPill">🏆 最佳</span>' : ""}
             ${m.label ? `<span class="tag">${esc(m.label)}</span>` : ""}
           </div>
-          <button type="button" class="starIconBtn ${m.starred ? "on" : ""}" data-star-k="${ek}" title="${m.starred ? "取消星标" : "设为星标"}" aria-label="${m.starred ? "取消星标" : "设为星标"}">${m.starred ? "★" : "☆"}</button>
+          <div class="mItemHeadBtns">
+            <button type="button" class="starIconBtn ${m.starred ? "on" : ""}" data-star-k="${ek}" title="${m.starred ? "取消星标" : "设为星标"}" aria-label="${m.starred ? "取消星标" : "设为星标"}">${m.starred ? "★" : "☆"}</button>
+            <button type="button" class="mDelIconBtn" data-del-k="${ek}" title="删除该模型文件" aria-label="删除模型">✕</button>
+          </div>
         </div>
         <div class="mItemSub mono" title="${esc(m.run_id)} · ${esc(m.exp_id)}">${esc(m.run_id)} · ${esc(m.exp_id)}</div>
         <div class="mItemMeta">
@@ -3149,6 +3153,13 @@
         e.stopPropagation();
         const m = findModelByKey(btn.dataset.starK);
         if (m) toggleModelStar(m);
+      };
+    });
+    $("modelsList").querySelectorAll("[data-del-k]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const m = findModelByKey(btn.dataset.delK);
+        if (m) deleteModel(m);
       };
     });
 
@@ -3186,6 +3197,27 @@
     } catch (e) { fail("更新标签失败：" + e.message); }
   }
 
+  async function deleteModel(m) {
+    const scoreHint = num(m.eval_score) ? `（物理评分 ${fmtNum(m.eval_score, 2)}）` : "";
+    const ok = window.confirm(
+      `确定永久删除模型「${m.ckpt_name}」${scoreHint}？\n所属运行：${m.run_id}\n将同时删除磁盘上的 .pt 权重及关联导出/Sim2Sim 缓存，不可恢复。`
+    );
+    if (!ok) return;
+    try {
+      await api(`/api/models/${encodeURIComponent(m.run_id)}/${encodeURIComponent(m.ckpt_name)}`, { method: "DELETE" });
+      const k = modelKey(m);
+      delete S.modelArtifacts[k];
+      if (S.selectedModel === k) S.selectedModel = null;
+      S.sig.models = null;
+      S.sig.inputs = null;
+      S.sig.simBox = null;
+      S.sig.expBox = null;
+      S.sig.schemaBox = null;
+      notice(`已删除模型：${m.ckpt_name} (${m.run_id})`);
+      await refresh();
+    } catch (e) { fail("删除模型失败：" + e.message); }
+  }
+
   function renderModelInspector(bestModel) {
     const m = S.selectedModel ? findModelByKey(S.selectedModel) : null;
     if (!m) {
@@ -3197,9 +3229,32 @@
     $("inspectorBody").hidden = false;
 
     const k = modelKey(m);
-    const isBest = bestModel && k === modelKey(bestModel);
+    const isBest = Boolean(bestModel && k === modelKey(bestModel));
+    const card = $("modelInspector");
+    if (card) {
+      card.classList.toggle("modelHeroGold", isBest);
+      card.classList.toggle("modelHeroSelected", !isBest);
+    }
+
     $("insName").textContent = m.ckpt_name;
-    $("insBadges").innerHTML = `${isBest ? '<span class="bestPill">🏆 最佳</span>' : ""}${m.starred ? '<span class="pinPill">★ 星标</span>' : ""}${m.label ? `<span class="tag">${esc(m.label)}</span>` : ""}`;
+    $("insBadges").innerHTML =
+      `${isBest ? '<span class="bestPill">🏆 最佳模型</span>' : '<span class="selModelPill">当前选中</span>'}` +
+      `${m.starred ? '<span class="pinPill">★ 星标</span>' : ""}` +
+      `${m.label ? `<span class="tag">${esc(m.label)}</span>` : ""}`;
+
+    const jumpBtn = $("insJumpBestBtn");
+    if (jumpBtn) {
+      if (!isBest && bestModel) {
+        const bScore = num(bestModel.eval_score) ? ` · ${fmtNum(bestModel.eval_score, 2)}` : "";
+        jumpBtn.textContent = `🏆 当前最佳：${bestModel.ckpt_name}${bScore} ↩`;
+        jumpBtn.title = `最佳模型保持不变（${bestModel.run_id} / ${bestModel.ckpt_name}），点击切换回最佳模型`;
+        jumpBtn.hidden = false;
+        jumpBtn.onclick = () => selectModel(modelKey(bestModel));
+      } else {
+        jumpBtn.hidden = true;
+      }
+    }
+
     if ($("insScorePill")) {
       if (num(m.eval_score)) {
         $("insScorePill").hidden = false;
@@ -3213,6 +3268,7 @@
     $("insStarBtn").textContent = m.starred ? "取消星标" : "★ 星标";
     $("insStarBtn").onclick = () => toggleModelStar(m);
     $("insLabelBtn").onclick = () => editModelLabel(m);
+    if ($("insDeleteBtn")) $("insDeleteBtn").onclick = () => deleteModel(m);
     $("insRunBtn").onclick = () => openRun(m.run_id);
 
     $("insContinueBtn").onclick = () => continueFromModel(m);

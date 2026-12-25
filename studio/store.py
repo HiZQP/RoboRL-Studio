@@ -538,6 +538,25 @@ class StudioStore:
             ).fetchone()
         return _row_to_model(row)
 
+    def delete_model(self, run_id: str, ckpt_name: str) -> dict[str, Any] | None:
+        with self._lock, self._conn() as conn:
+            run_row = conn.execute("SELECT phase FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run_row is not None and run_row["phase"] in ("running", "paused", "queued"):
+                raise ValueError(
+                    f"运行 {run_id} 当前处于 {run_row['phase']} 状态，请先停止或取消后再删除模型。"
+                )
+            row = conn.execute(
+                "SELECT * FROM models WHERE run_id = ? AND ckpt_name = ?",
+                (run_id, ckpt_name),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "DELETE FROM models WHERE run_id = ? AND ckpt_name = ?",
+                (run_id, ckpt_name),
+            )
+        return _row_to_model(row)
+
     def list_models(
         self,
         *,

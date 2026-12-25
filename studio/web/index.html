@@ -397,15 +397,18 @@
     </article>
 
     <div id="inspectorBody" class="modelsInspectorWrap" hidden>
-      <!-- Row 1 (VERY TOP, full width): Selected Model Header & Action Bar (3-row horizontal golden card) -->
-      <article id="modelInspector" class="modelActionCard modelHeroGold">
+      <!-- Row 1 (VERY TOP, full width): Active Model Header & Action Bar (golden ONLY when viewing the best model) -->
+      <article id="modelInspector" class="modelActionCard">
         <div class="insHeroStack">
           <div class="insHeroTopRow">
             <div class="insTitleRow">
               <h2 id="insName">—</h2>
               <span id="insBadges" class="insBadges"></span>
             </div>
-            <span id="insScorePill" class="insScorePill" hidden></span>
+            <div class="insTopRight">
+              <button id="insJumpBestBtn" type="button" class="bestJumpBtn" hidden></button>
+              <span id="insScorePill" class="insScorePill" hidden></span>
+            </div>
           </div>
           <small id="insSub" class="mono muted insSubLine"></small>
           <div class="insBarActions">
@@ -414,6 +417,7 @@
             <button id="insSim2SimBtn" type="button" class="btnSm" data-msim="1">MuJoCo Sim2Sim 验证</button>
             <button id="insStarBtn" type="button" class="btnSm btnBest">★ 星标</button>
             <button id="insLabelBtn" type="button" class="btnSm">🏷 标签</button>
+            <button id="insDeleteBtn" type="button" class="btnSm bad">🗑 删除</button>
             <button id="insRunBtn" type="button" class="textLink">运行详情 ↗</button>
           </div>
         </div>

@@ -2518,6 +2518,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return self._handle_sweep(body)
             if path == "/api/models/star":
                 return self._handle_star_model(body)
+            if path == "/api/models/delete":
+                return self._handle_delete_model(
+                    str(body.get("run_id") or ""),
+                    str(body.get("ckpt_name") or body.get("ckpt") or ""),
+                )
             if path == "/api/export":
                 return self._handle_export(body)
             if path == "/api/sim2sim":
@@ -3188,11 +3193,65 @@ class StudioHandler(BaseHTTPRequestHandler):
                 parts = rest.split("/")
                 if len(parts) == 1 and parts[0]:
                     return self._handle_delete_run(parts[0])
+            if path.startswith("/api/models/"):
+                rest = path[len("/api/models/"):].strip("/")
+                parts = rest.split("/")
+                if len(parts) == 2 and parts[0] and parts[1]:
+                    return self._handle_delete_model(parts[0], parts[1])
             return self._send_error_json("Unknown API endpoint", 404)
         except ValueError as exc:
             return self._send_error_json(str(exc), 400)
         except Exception as exc:
             return self._send_error_json(f"Internal error: {exc}", 500)
+
+    def _handle_delete_model(self, run_id: str, ckpt_name: str) -> None:
+        rid = safe_id(run_id.strip(), "run_id")
+        cname = safe_id(ckpt_name.strip(), "ckpt_name")
+        if not cname.endswith(".pt"):
+            raise ValueError(f"仅支持删除 .pt 模型文件，收到：{cname!r}")
+
+        run = self.server.store.get_run(rid)
+        if run is not None and run.get("phase") in ("running", "paused", "queued"):
+            return self._send_error_json(
+                f"运行 {rid} 当前处于 {run.get('phase')} 状态，请先停止或取消后再删除模型。", 400
+            )
+
+        deleted_row = self.server.store.delete_model(rid, cname)
+        removed_files: list[str] = []
+        runs_root = RUNS_DIR.resolve()
+        run_dir = safe_child(RUNS_DIR, rid)
+        for cand in (run_dir / "checkpoints" / cname, run_dir / cname):
+            try:
+                resolved = cand.resolve()
+                if cand.is_file() and not cand.is_symlink() and runs_root in resolved.parents:
+                    cand.unlink()
+                    removed_files.append(str(cand.relative_to(RUNS_DIR)))
+            except OSError:
+                pass
+
+        if deleted_row is None and not removed_files:
+            return self._send_error_json(f"未找到模型 {rid}/{cname}", 404)
+
+        # Clean up cached export / sim2sim folders specific to this checkpoint
+        exports_root = EXPORTS_DIR.resolve()
+        stem = Path(cname).stem
+        cache_dirs = [_sim2sim_cache_dir(rid, stem)] + [
+            _export_cache_dir(rid, stem, fmt) for fmt in ("bundle", "onnx", "torchscript")
+        ]
+        for cdir in cache_dirs:
+            try:
+                if cdir.is_dir() and not cdir.is_symlink() and exports_root in cdir.resolve().parents:
+                    shutil.rmtree(cdir, ignore_errors=True)
+            except OSError:
+                pass
+
+        return self._send_json(
+            {
+                "ok": True,
+                "deleted": {"run_id": rid, "ckpt_name": cname},
+                "removed_files": removed_files,
+            }
+        )
 
     def _handle_delete_run(self, run_id: str) -> None:
         rid = safe_id(run_id, "run_id")
