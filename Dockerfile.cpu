@@ -1,0 +1,22 @@
+# Lightweight CPU/Mock image for trying RoboRL-Studio without NVIDIA GPU / Isaac Sim.
+FROM python:3.10-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        curl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install CPU PyTorch + core research/export/test dependencies
+RUN pip install --upgrade pip \
+    && pip install --index-url https://download.pytorch.org/whl/cpu torch \
+    && pip install numpy pyyaml onnx pytest
+
+WORKDIR /workspace/v3
+EXPOSE 18092
+ENTRYPOINT ["/bin/bash", "/workspace/v3/scripts/container_entrypoint.sh"]

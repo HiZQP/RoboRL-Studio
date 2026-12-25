@@ -1,0 +1,51 @@
+# RoboRL-Studio (RL-Lab v3) — Zero-GPU CPU / Mock Preview Deployment
+#
+# Try the full 6-Tab Web Cockpit, 4-Step Robot Onboarding, Course Manager,
+# Mock PPO training / smoke check, Multi-File Diff, and ONNX + Python/C++17 SDK export
+# on ANY machine (Windows / macOS / Linux) without an NVIDIA GPU or Isaac Sim image:
+#
+#   docker compose -f docker-compose.cpu.yml up -d --build
+#   # Open http://localhost:18092/
+
+name: ${RL_PROJECT_NAME:-robo-rl-studio-cpu}
+
+services:
+  studio:
+    container_name: ${RL_CONTAINER:-robo-rl-studio-cpu}
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    init: true
+    restart: unless-stopped
+    working_dir: /workspace/v3
+    ports:
+      - "${RL_BIND:-0.0.0.0}:${RL_PANEL_PORT:-18092}:18092"
+    environment:
+      PYTHONPATH: /workspace/v3
+      RL_V3_ROOT: /workspace/v3
+      RL_RESEARCH_DIR: /workspace/v3/research
+      RL_DATA_DIR: /workspace/v3/data
+      RL_CONTAINER: "${RL_CONTAINER:-robo-rl-studio-cpu}"
+      RL_PANEL_PORT: "${RL_PANEL_PORT:-18092}"
+      RL_EMBEDDED_GATEWAY: "1"
+      RL_EMBEDDED_GATEWAY_PORT: "18092"
+      RL_STUDIO_PORT: "8192"
+      RL_TB_PORT: "6009"
+      RL_CODE_PORT: "8085"
+      RL_VNC_PORT: "8082"
+      RL_SIM_BACKEND: "mock"
+      RL_MAX_CONCURRENCY: "${RL_MAX_CONCURRENCY:-1}"
+      RL_MIN_VRAM_MIB: "0"
+      RL_MIN_RAM_MIB: "256"
+      RL_STAGGER_SEC: "2"
+      RL_DISABLE_TENSORBOARD: "1"
+      OMP_NUM_THREADS: "2"
+    volumes:
+      - .:/workspace/v3
+    entrypoint: ["/bin/bash", "/workspace/v3/scripts/container_entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:18092/api/health\", timeout=3)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

@@ -29,6 +29,7 @@ from typing import Optional
 DEFAULT_BIND = os.environ.get("RL_BIND", "0.0.0.0")
 DEFAULT_PANEL_PORT = int(os.environ.get("RL_PANEL_PORT", "18092"))
 DEFAULT_CONTAINER = os.environ.get("RL_CONTAINER", "robo-rl-studio")
+DEFAULT_UPSTREAM_HOST = os.environ.get("RL_UPSTREAM_HOST", "").strip()
 DEFAULT_STUDIO_PORT = int(os.environ.get("RL_STUDIO_PORT", "8192"))
 DEFAULT_TB_PORT = int(os.environ.get("RL_TB_PORT", "6009"))
 DEFAULT_VNC_PORT = int(os.environ.get("RL_VNC_PORT", "8082"))
@@ -42,21 +43,31 @@ _CHUNK_SIZE = 65536
 
 
 class ContainerIPResolver:
-    """Caches the Docker container bridge IP with a short TTL and instant invalidation."""
+    """Caches the Docker container bridge IP with a short TTL, or returns a static upstream host."""
 
-    def __init__(self, container_name: str, ttl_sec: float = 5.0) -> None:
+    def __init__(
+        self,
+        container_name: str,
+        ttl_sec: float = 5.0,
+        static_host: Optional[str] = None,
+    ) -> None:
         self.container_name = container_name
         self.ttl_sec = ttl_sec
+        self.static_host = (static_host or "").strip() or None
         self._lock = threading.Lock()
         self._ip: Optional[str] = None
         self._expires_at: float = 0.0
 
     def invalidate(self) -> None:
+        if self.static_host:
+            return
         with self._lock:
             self._ip = None
             self._expires_at = 0.0
 
     def get_ip(self) -> Optional[str]:
+        if self.static_host:
+            return self.static_host
         now = time.monotonic()
         with self._lock:
             if self._ip and now < self._expires_at:
@@ -326,13 +337,14 @@ class GatewayServer(ThreadingHTTPServer):
         address: tuple[str, int],
         container_name: str,
         *,
+        upstream_host: str = DEFAULT_UPSTREAM_HOST,
         studio_port: int = DEFAULT_STUDIO_PORT,
         tb_port: int = DEFAULT_TB_PORT,
         vnc_port: int = DEFAULT_VNC_PORT,
         code_port: int = DEFAULT_CODE_PORT,
         verbose: bool = False,
     ) -> None:
-        self.resolver = ContainerIPResolver(container_name)
+        self.resolver = ContainerIPResolver(container_name, static_host=upstream_host)
         self.ports = {
             "studio": int(studio_port),
             "tb": int(tb_port),
@@ -348,15 +360,17 @@ def build_arg_parser(
     default_bind: str = DEFAULT_BIND,
     default_panel_port: int = DEFAULT_PANEL_PORT,
     default_container: str = DEFAULT_CONTAINER,
+    default_upstream_host: str = DEFAULT_UPSTREAM_HOST,
     default_studio_port: int = DEFAULT_STUDIO_PORT,
     default_tb_port: int = DEFAULT_TB_PORT,
     default_vnc_port: int = DEFAULT_VNC_PORT,
     default_code_port: int = DEFAULT_CODE_PORT,
 ) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="RL-Lab v3 parameterized host gateway")
+    parser = argparse.ArgumentParser(description="RoboRL-Studio parameterized HTTP/WebSocket gateway")
     parser.add_argument("--bind", "--host", dest="bind", default=default_bind, help=f"Bind address (env RL_BIND, default {default_bind})")
-    parser.add_argument("--panel-port", "--port", dest="panel_port", type=int, default=default_panel_port, help=f"Host listen port (env RL_PANEL_PORT, default {default_panel_port})")
-    parser.add_argument("--container", default=default_container, help=f"Docker container name (env RL_CONTAINER, default {default_container})")
+    parser.add_argument("--panel-port", "--port", dest="panel_port", type=int, default=default_panel_port, help=f"Listen port (env RL_PANEL_PORT, default {default_panel_port})")
+    parser.add_argument("--container", default=default_container, help=f"Docker container name when resolving bridge IP (env RL_CONTAINER, default {default_container})")
+    parser.add_argument("--upstream-host", default=default_upstream_host, help="Static upstream host (e.g. 127.0.0.1 for embedded Docker Compose gateway; env RL_UPSTREAM_HOST)")
     parser.add_argument("--studio-port", type=int, default=default_studio_port, help=f"Container Studio HTTP port (env RL_STUDIO_PORT, default {default_studio_port})")
     parser.add_argument("--tb-port", type=int, default=default_tb_port, help=f"Container TensorBoard port (env RL_TB_PORT, default {default_tb_port})")
     parser.add_argument("--vnc-port", type=int, default=default_vnc_port, help=f"Container noVNC port (env RL_VNC_PORT, default {default_vnc_port})")
@@ -372,6 +386,7 @@ def main(argv: list[str] | None = None, **defaults) -> None:
     server = GatewayServer(
         (args.bind, args.panel_port),
         args.container,
+        upstream_host=args.upstream_host,
         studio_port=args.studio_port,
         tb_port=args.tb_port,
         vnc_port=args.vnc_port,
@@ -385,9 +400,10 @@ def main(argv: list[str] | None = None, **defaults) -> None:
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
 
+    target_desc = f"upstream={args.upstream_host}" if args.upstream_host else f"container={args.container}"
     print(
         f"[gateway-{args.panel_port}] Listening on http://{args.bind}:{args.panel_port} "
-        f"-> container={args.container} "
+        f"-> {target_desc} "
         f"(/:{args.studio_port}, /tensorboard/:{args.tb_port}, /vnc/:{args.vnc_port}, /code/:{args.code_port})",
         flush=True,
     )

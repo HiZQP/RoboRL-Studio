@@ -29,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     p_svc.add_argument("--tb-port", type=int, default=6009)
     p_svc.add_argument("--code-host", default="0.0.0.0")
     p_svc.add_argument("--code-port", type=int, default=8085)
+    p_svc.add_argument("--vnc-port", type=int, default=8082)
+    p_svc.add_argument("--gateway-port", type=int, default=0, help="Enable embedded reverse-proxy gateway on this port (0 = disabled, or set RL_EMBEDDED_GATEWAY=1)")
     p_svc.add_argument("--no-tensorboard", action="store_true")
     p_svc.add_argument("--no-code-server", action="store_true")
     p_svc.add_argument("--no-worker", action="store_true")
@@ -56,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
             tb_port=args.tb_port,
             code_host=args.code_host,
             code_port=args.code_port,
+            vnc_port=args.vnc_port,
+            gateway_port=args.gateway_port,
             enable_tensorboard=not args.no_tensorboard,
             enable_code_server=not args.no_code_server,
             enable_worker=not args.no_worker,

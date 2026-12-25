@@ -11,19 +11,121 @@
 
 <p align="center">
   <a href="README_EN.md">English README</a> ·
+  <a href="#部署方式">部署方式</a> ·
+  <a href="#核心特性">核心特性</a> ·
   <a href="docs/architecture.md">架构与工程设计文档</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#1-docker--1-robot-一键派生新机器人实例">1 Docker = 1 Robot</a> ·
   <a href="#python--c17-推理-sdk-导出">部署 SDK 导出</a>
 </p>
 
 <p align="center">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Deploy-Docker%20Compose-2496ed?logo=docker&logoColor=white">
   <img alt="Sim Engine" src="https://img.shields.io/badge/Sim-Isaac%20Lab%20%7C%20MuJoCo-1d65d6">
   <img alt="Export SDK" src="https://img.shields.io/badge/Export-ONNX%20%7C%20TorchScript%20%7C%20C%2B%2B17-0f7c72">
   <img alt="Control Plane" src="https://img.shields.io/badge/Studio%20API-Stdlib%20Only-6366f1">
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green.svg">
 </p>
+
+---
+
+## 部署方式
+
+### 方式一：Docker Compose 一键部署（推荐 · GPU Isaac Lab 完整版）
+
+内置反向代理网关（`RL_EMBEDDED_GATEWAY=1`），**单容器、单端口**直接聚合 Web 驾驶舱、嵌入式 VS Code、TensorBoard 与 noVNC 3D 视图，无需在宿主机额外常驻守护脚本。
+
+> **前提条件**：宿主机已安装 Docker Compose v2 与 NVIDIA Container Toolkit，并具备包含 Isaac Sim / Isaac Lab、PyTorch（及可选 MuJoCo）的镜像。
+
+```bash
+git clone https://github.com/HiZQP/RoboRL-Studio.git
+cd RoboRL-Studio
+
+# 1. 复制配置模板，并把 RL_DOCKER_IMAGE 改为你的 Isaac Lab 镜像名
+cp .env.example .env
+#    可选调整：RL_PANEL_PORT=18092 / RL_MEM_LIMIT=24g / RL_CPUS=16 / RL_GPU_COUNT=all
+
+# 2. 一键启动整套研训台
+docker compose up -d
+
+# 3. 查看启动日志与健康状态
+docker compose ps
+docker compose logs -f studio
+```
+
+启动后直接打开浏览器访问：
+
+- **Web 驾驶舱**：`http://<server-ip>:18092/`
+- **健康检查**：`http://<server-ip>:18092/api/health`
+- **常用管理命令**：`docker compose stop` / `docker compose restart` / `docker compose down`
+
+> **嵌入式 VS Code 说明**：若你的镜像内未预装 `code-server`，可在 `docker-compose.yml` 取消注释 `RL_CODE_SERVER_HOST_DIR` 挂载宿主机 `code-server`；未挂载时 Web 驾驶舱仍完整可用（代码页签可使用内置快速编辑器）。
+
+---
+
+### 方式二：Docker Compose 零 GPU 快速体验（CPU / Mock 后端）
+
+如果你当前电脑没有 NVIDIA GPU 或 Isaac Sim 镜像，只想先上手体验完整 6 页签 Web 驾驶舱、4 步机器人导入向导、课程包管理、Mock 冒烟体检 / PPO 训练、多文件 Diff 与 ONNX + Python/C++17 SDK 导出：
+
+```bash
+git clone https://github.com/HiZQP/RoboRL-Studio.git
+cd RoboRL-Studio
+
+docker compose -f docker-compose.cpu.yml up -d --build
+# 打开 http://localhost:18092/
+```
+
+停止并清理：`docker compose -f docker-compose.cpu.yml down`。
+
+---
+
+### 方式三：「1 Docker = 1 Robot」多机器人一键孵化
+
+如果需要在同一台 GPU 服务器上同时维护多个互不干扰的机器人课题（每个机器人独占目录、Docker 容器、独立 Git 仓库、对外端口和可选 `systemd --user` 宿主机网关自启）：
+
+```bash
+# 先 dry-run 校验端口与目录规划
+./scripts/spawn_robot_docker.sh my_quadruped 18094 --image <your-isaac-image> --dry-run
+
+# 正式创建并启动（自动生成独立 compose.yaml、start/stop/status.sh 与 systemd unit）
+./scripts/spawn_robot_docker.sh my_quadruped 18094 \
+    --image <your-isaac-image> \
+    --gpu 0 \
+    --mem 24g \
+    --install-systemd
+```
+
+新派生实例会自动将 `research/active_robot.py` 初始化为 `ACTIVE_ROBOT = None`：首次访问 `http://<server-ip>:18094/` 即弹出 **4 步机器人导入向导**（上传 `.urdf` / `.zip` / `.usd` → 自动推断关节组、自由度与支撑足印 → 生成 5 个固定入口文件与首门基线课程 → 立即跑 30 秒冒烟体检）。
+
+---
+
+### 方式四：接入已有 Isaac Lab 容器 / 本地零 Docker 跑测
+
+**接入宿主机上已经在跑的 Isaac Lab 容器：**
+
+```bash
+export RL_CONTAINER="your-isaac-container"
+export RL_PANEL_PORT=18092
+./scripts/start_v3.sh start
+./scripts/start_v3.sh status
+```
+
+**本地 Python 环境直接跑单元测试与 Mock 冒烟（无需 Docker / GPU）：**
+
+```bash
+pip install -e ".[research,dev]"
+pytest research/tests -v
+
+# 用 Mock 后端体验 30 秒冒烟体检（内置 6-DOF 轮足参考机器人）
+PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --sim-backend mock
+```
+
+---
+
+### 硬件与 GPU 适配说明
+
+- **自动识别显卡与容器配额**：面板中的 GPU 型号、显存总量、温度、功耗上限以及容器 cgroup 内存配额均通过 `nvidia-smi` 与系统接口实时自动探测，无需改代码即可适配任意 NVIDIA 显卡（Volta / Turing / Ampere / Ada / Hopper）。
+- **3D 视图渲染兼容**：内置 noVNC 3D 视口（`studio/gui.kit` + `studio/viewer_runner.py`）默认采用 OpenUSD Storm 光栅化路径，不强依赖硬件 RT Core，在无光追核心的老一代计算卡（如 Tesla V100）和现代 RTX 显卡上均可稳定运行。
+- **并发与资源门控可配置**：任务队列默认门控阈值为 `RL_MAX_CONCURRENCY=1`、`RL_MIN_VRAM_MIB=5500`、`RL_MIN_RAM_MIB=4500`、`RL_STAGGER_SEC=20`，支持在 Web 面板总览一键切换 1/2 并发，也可通过 `.env` / 环境变量或 `data/worker_config.json` 按你的显存与内存自由调整。
 
 ---
 
@@ -44,15 +146,15 @@
 
 | 能力域 | 设计亮点 |
 | --- | --- |
-| **三层清晰代码区** | **机器人 5 个固定入口**（`spec / sensors / observations / control / dr`）+ **独立 5 文件课程包**（`config / scene / rewards / terminations / env`）+ **自由工作区 `workspace/`**，Web 嵌入 VS Code 顶部一键直达，默认屏蔽平台只读内核避免误改 |
+| **三层清晰代码区** | **机器人 5 个固定入口**（`spec / sensors / observations / control / dr`）+ **独立 5 文件课程包**（`config / scene / rewards / terminations / env`）+ **自由工作区 `workspace/`**，Web 嵌入 VS Code 顶部一键直达，默认前后端双重只读保护平台内核避免误改 |
 | **单一真源配置** | 实验参数定义在 Python `@dataclass`（`@register_experiment`），自动派生 Web 表单 Schema、CLI `--set` 覆盖、笛卡尔积 Sweep 矩阵与 `config_resolved.yaml` 快照；奖励权重与 `rewards.py` 单一真源联动且按文件 `mtime` 实时同步到面板 |
 | **语义列名 + 按名权重迁移** | `ObsPipeline` 自动生成带语义列名的 `interface_schema.json`，改观测项、换顺序或增减历史帧时，支持按列名精准迁移第一层权重与 Normalizer 统计量（新增列近零初始化、删除列自动裁剪），并可在启动前预览迁移映射 |
 | **30 秒冒烟体检** | 启动长训前一键跑 `smoke`：自动检测 `NaN/Inf`、第 0 步终止率、分列动作饱和率及每项奖励的 `abs_share_pct` 绝对占比，把量级炸裂和限位碰撞前置拦截 |
-| **一等公民 DR、课程学习与场景钩子** | `DRPipeline`（支持直通 `torch.compile` 控制核的增益/延迟随机化、速度冲击、持续外力、质量载荷、摩擦随机化）、`CurriculumManager`（EMA 指标门控自动晋级 + 断点续训状态保存）、`SceneHooks`（风场、外力、动态刚体、铰链/弹簧/绳索挂载） |
-| **干净评估与跨引擎 MuJoCo Sim2Sim** | `TaskEnv.eval_mode()` 自动隔离训练期噪声/延迟/DR/扰动并暂停课程统计；`BaseTerrain.spawn_height_at()` 按支撑包络多点最大高程安全出生；`eval/sim2sim.py` 由 `interface_schema.json["control_spec"]` 自动驱动、按关节名绑定并严格复现偏移/映射/反电动势限速 |
+| **一等公民 DR、课程学习与场景钩子** | `DRPipeline`（直通 `torch.compile` 控制核的增益/延迟随机化、速度冲击、持续外力、质量+惯量同步载荷、摩擦随机化）、`CurriculumManager`（EMA 指标门控自动晋级 + 断点续训持久化）、`SceneHooks`（风场、外力、动态刚体、铰链/弹簧/绳索挂载） |
+| **干净评估与跨引擎 MuJoCo Sim2Sim** | `TaskEnv.eval_mode()` 自动隔离训练期噪声/延迟/DR/外力并暂停课程统计；`BaseTerrain.spawn_height_at()` 按支撑包络多点最大高程安全出生；`eval/sim2sim.py` 由 `interface_schema.json["control_spec"]` 自动驱动、按关节名绑定并严格复现偏移/映射/被动元件/反电动势限速 |
 | **全链路 Git 溯源与多文件 Diff** | 每次运行自动记录 Git commit、未提交 patch、未跟踪文件快照与解析后配置；实验对比页支持物理指标曲线叠加 + 任意差异文件逐行 Diff |
 | **零依赖 Python / C++17 推理 SDK v2** | 一键导出 `policy.onnx`（opset 17）+ `policy.ts` + `interface_schema.json` + 10 组确定性 `test_vectors.json` + 零耦合 `python/policy_runner.py` 与 `cpp/include/policy_runner.hpp`（CMake C++17），自动完成 `< 1e-5` 数值一致性校验 |
-| **控制面与仿真面硬隔离** | `studio/` 与 `scripts/gateway.py` 严格只使用 Python 标准库（绝不 `import torch/isaaclab`），训练/评估/导出全部子进程隔离，支持 `sim_backend="mock"` 无需 GPU/Isaac Sim 即可 1 秒跑完完整单元测试 |
+| **控制面与仿真面硬隔离** | `studio/` 与 `scripts/gateway.py` 严格只使用 Python 标准库（绝不 `import torch/isaaclab`），训练/评估/导出全部子进程隔离，支持 `sim_backend="mock"` 无需 GPU/Isaac Sim 即可跑完完整单元测试 |
 
 ---
 
@@ -60,7 +162,7 @@
 
 ```mermaid
 flowchart LR
-    User["浏览器 / 本地 CLI<br/>(6-Tab Web 驾驶舱 · rl_v3.py)"] -->|HTTP / WebSocket / Range 206| GW["scripts/gateway.py<br/>宿主机反代网关 (Stdlib)"]
+    User["浏览器 / 本地 CLI<br/>(6-Tab Web 驾驶舱 · rl_v3.py)"] -->|HTTP / WebSocket / Range 206| GW["scripts/gateway.py<br/>单端口反代网关 (内置/宿主机双模式)"]
     GW -->|/ & /api/*| Studio["studio/service.py + api.py<br/>控制面 · 任务队列 · 遥测 (Stdlib)"]
     GW -->|/code/*| VSCode["code-server<br/>内置 VS Code + Git"]
     GW -->|/tensorboard/*| TB["TensorBoard"]
@@ -82,9 +184,14 @@ flowchart LR
 
 ```text
 RoboRL-Studio/
+├── docker-compose.yml          # GPU Isaac Lab 一键部署配置（单端口内置网关）
+├── docker-compose.cpu.yml      # 零 GPU CPU / Mock 快速体验部署配置
+├── Dockerfile.cpu              # CPU / Mock 轻量镜像构建文件
+├── .env.example                # Docker Compose 环境变量模板
+├── deploy/xorg/xorg.conf       # 无头 NVIDIA Xorg 配置（用于 noVNC 3D 视口）
 ├── studio/                     # Web 驾驶舱控制面（纯 Python 标准库，零 PyTorch/Isaac 依赖）
-│   ├── api.py                  # REST API、代码跳转 IPC、文件 mtime 缓存、Git & Diff 接口
-│   ├── service.py              # 容器内守护进程（拉起 Studio / QueueWorker / TensorBoard / code-server）
+│   ├── api.py                  # REST API、代码跳转 IPC、文件 mtime 缓存、Git/Diff 与内核只读保护
+│   ├── service.py              # 容器内守护进程（Studio / QueueWorker / TensorBoard / code-server / 内置网关）
 │   ├── queue_worker.py         # 任务调度（train / smoke / sweep / eval / sim2sim / export / vnc）
 │   ├── store.py / telemetry.py # 运行记录索引与 GPU/CPU 遥测
 │   └── web/                    # 6 页签单页前端（含自研可缩放 Canvas 曲线引擎与顶栏主题拾色器）
@@ -105,17 +212,18 @@ RoboRL-Studio/
 │   │   └── train.py            #   （可选）custom_loop 课程的自定义训练循环
 │   ├── workspace/              # 【层 3 · 用户自由工作区】自研模块、configs/、resources/，平台永不覆盖
 │   ├── algos/                  # 精简透明的 RL 算法（BaseAlgo / PPO / Distiller / MLP / GRU / Normalizer）
-│   ├── core/                   # 形态无关核心引擎（只读内核，可在 VS Code 顶栏按需展开）
+│   ├── core/                   # 形态无关核心引擎（只读内核，可在 VS Code 顶栏按需解锁）
 │   ├── tasks/                  # 可复用纯函数任务积木库（commands / rewards / terminations / terrains）
 │   ├── eval/                   # 统一物理评测、3D 视频渲染与 MuJoCo Sim2Sim 验证
 │   ├── onboarding.py           # 4 步机器人导入器（URDF / ZIP / USD 自动解析关节与支撑足印）
 │   ├── course_manager.py       # 课程包生命周期管理（空白建课 / 深度派生消融 / 语法冒烟校验）
 │   ├── cli.py                  # 研究引擎命令行入口
-│   └── tests/                  # 覆盖核心引擎、跨形态、课程管理、评估溯源与导入的完整单测套件
+│   └── tests/                  # 38 项端到端与回归单测套件（纯 Mock 后端，无需 GPU）
 ├── scripts/
-│   ├── gateway.py              # 宿主机 HTTP/WebSocket 反向代理网关（独立零依赖）
-│   ├── start_v3.sh             # 启动 / 停止 / 状态管理脚本
-│   └── spawn_robot_docker.sh   # 「1 Docker = 1 Robot」一键孵化脚本（含 compose + systemd）
+│   ├── container_entrypoint.sh # Docker Compose 容器入口脚本（Git/VS Code/Xorg/Studio）
+│   ├── gateway.py              # 参数化 HTTP/WebSocket 反代网关（支持容器内置或宿主机反代）
+│   ├── start_v3.sh             # 已有容器启动 / 停止 / 状态管理脚本
+│   └── spawn_robot_docker.sh   # 「1 Docker = 1 Robot」多机器人一键孵化脚本（含 systemd）
 ├── cli/
 │   ├── rl_v3.py                # 本地零依赖远程控制 CLI（Linux / macOS / Windows 通用）
 │   └── rl_v3.ps1               # Windows PowerShell 封装脚本
@@ -126,71 +234,9 @@ RoboRL-Studio/
 
 ---
 
-## 快速开始
-
-### 1. 本地零 GPU 体验与运行测试（Mock 后端）
-
-无需启动 Isaac Sim 或 NVIDIA GPU，在任意具备 Python 3.10+ 和 PyTorch 的环境中即可直接运行全部单元测试或纯 Mock 训练：
-
-```bash
-git clone https://github.com/HiZQP/RoboRL-Studio.git
-cd RoboRL-Studio
-
-# 运行单元测试套件（使用内置 wheel_biped_ref 与多形态测试夹具，纯 Mock 后端）
-pip install -e ".[research,dev]"
-pytest research/tests -v
-
-# 用 Mock 后端快速体验 30 秒冒烟体检（内置 6-DOF 轮足参考模型）
-PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --backend mock
-```
-
-### 2. 在已有 Isaac Lab Docker 容器中启动 Web 驾驶舱
-
-> **环境前提**：宿主机已安装 Docker 与 NVIDIA Container Toolkit，并具备包含 Isaac Sim / Isaac Lab、PyTorch 与可选 MuJoCo 的镜像（默认使用容器内 `/isaac_env/bin/python`）。
-
-```bash
-# 指定目标容器名与对外面板端口（默认 18092）
-export RL_CONTAINER="your-isaac-container"
-export RL_PANEL_PORT=18092
-
-./scripts/start_v3.sh start
-./scripts/start_v3.sh status
-```
-
-启动后在浏览器访问 `http://<server-ip>:18092/` 即可打开 **机器人 RL 研训台** 6 页签驾驶舱（内置 VS Code、TensorBoard、noVNC 3D 视图、训练监控、实验对比与模型导出）。
-
----
-
-## 「1 Docker = 1 Robot」一键派生新机器人实例
-
-为一个全新课题或新机器人开辟完全独立的目录、Docker 容器、Git 仓库和宿主机端口，只需一条命令：
-
-```bash
-# 先 dry-run 检查端口冲突与目录规划
-./scripts/spawn_robot_docker.sh my_quadruped 18094 --image <your-isaac-image> --dry-run
-
-# 正式创建并启动（自动生成 compose.yaml、start/stop/status.sh 与 systemd user 守护文件）
-./scripts/spawn_robot_docker.sh my_quadruped 18094 \
-    --image <your-isaac-image> \
-    --gpu 0 \
-    --mem 24g \
-    --install-systemd
-```
-
-新派生实例会自动将 `research/active_robot.py` 初始化为 `ACTIVE_ROBOT = None`：首次打开 `http://<server-ip>:18094/` 时将自动弹出 **4 步机器人导入向导**（上传 `.urdf` / `.zip` / `.usd` → 自动推断关节组、自由度与支撑足印 → 生成 5 个标准入口文件与首门基线课程 → 立即跑 30 秒冒烟体检）。
-
-### 硬件与 GPU 适配说明
-
-- **自动识别显卡与容器配额**：面板中的 GPU 型号、显存总量、温度、功耗上限以及容器 cgroup 内存配额全部通过 `nvidia-smi` 和系统接口实时自动探测，无需修改代码即可适配任意 NVIDIA 显卡（Volta / Turing / Ampere / Ada / Hopper）。
-- **3D 视图渲染兼容**：内置 noVNC 3D 视口（`studio/gui.kit` + `studio/viewer_runner.py`）默认采用 OpenUSD Storm 光栅化路径，不强依赖硬件 RT Core，在无光追核心的老一代计算卡（如 Tesla V100）和现代 RTX 显卡上均可稳定运行。
-- **并发与资源门控可配置**：任务队列默认按单卡 16 GiB 显存设了保守门控阈值（`RL_MAX_CONCURRENCY=1`、`RL_MIN_VRAM_MIB=5500`、`RL_MIN_RAM_MIB=4500`、`RL_STAGGER_SEC=20`），并支持在 Web 面板总览一键切换 1/2 并发，或通过上述环境变量 / `data/worker_config.json` 按你的服务器配置自由调整。
-- **容器资源配额**：`scripts/spawn_robot_docker.sh` 默认 `--mem 24g --cpus 40 --gpu all`，请按你的宿主机显存、内存与 CPU 核心数通过命令行参数覆盖。
-
----
-
 ## Web 驾驶舱 6 大工作区
 
-1. **总览 (`#overview`)**：单机器人资产概览、硬件遥测、最近运行与一键跳转 4 步导入/重配向导。
+1. **总览 (`#overview`)**：单机器人资产概览、自动识别 GPU 型号的硬件遥测、1/2 并发槽切换、最近运行与一键打开 4 步导入/重配向导。
 2. **代码开发 (`#code`)**：默认全宽嵌入 VS Code（`code-server` + Git 面板），顶栏单行提供 `[构型][传感器][观测][控制器][DR]`、`[课程 ▾]`（参数/场景/奖励/终止/环境）、`[算法/工作区 ▾]` 与 `[🔒 内核 ▾]` 一键跳转；支持随时切换轻量“快速编辑”。
 3. **启动训练 (`#launch`)**：由 `@dataclass` 自动生成的参数表单（修改 `rewards.py`/`config.py` 后自动热同步）、一键 **30 秒冒烟体检**、支持 **按列名热启动迁移预览**、以及多轴笛卡尔积 **Sweep 批量实验**。
 4. **训练监控 (`#jobs`)**：实时队列控制（暂停/继续/停止/删除）、可缩放平移 Canvas 训练曲线、分项奖励占比分析与实时日志流。

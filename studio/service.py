@@ -10,6 +10,7 @@ Supervises:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import importlib.util
 import os
 from pathlib import Path
 import signal
@@ -95,9 +96,11 @@ def _build_children(
     tb_port: int,
     code_host: str,
     code_port: int,
-    enable_tensorboard: bool,
-    enable_code_server: bool,
-    enable_worker: bool,
+    vnc_port: int = 8082,
+    gateway_port: int = 0,
+    enable_tensorboard: bool = True,
+    enable_code_server: bool = True,
+    enable_worker: bool = True,
 ) -> list[ManagedChild]:
     base_env = dict(os.environ)
     base_env["PYTHONUNBUFFERED"] = "1"
@@ -129,7 +132,12 @@ def _build_children(
             )
         )
 
-    if enable_tensorboard:
+    has_tb = bool(
+        enable_tensorboard
+        and os.environ.get("RL_DISABLE_TENSORBOARD", "0").lower() not in ("1", "true", "yes")
+        and importlib.util.find_spec("tensorboard") is not None
+    )
+    if has_tb:
         tb_env = dict(base_env)
         tb_env["TF_CPP_MIN_LOG_LEVEL"] = "3"
         children.append(
@@ -198,6 +206,46 @@ def _build_children(
             )
         )
 
+    gw_port = int(gateway_port or 0)
+    if gw_port <= 0 and os.environ.get("RL_EMBEDDED_GATEWAY", "0").lower() in ("1", "true", "yes"):
+        try:
+            gw_port = int(os.environ.get("RL_EMBEDDED_GATEWAY_PORT", os.environ.get("RL_PANEL_PORT", "18092")))
+        except ValueError:
+            gw_port = 18092
+    if gw_port > 0:
+        gw_script = V3_ROOT / "scripts" / "gateway.py"
+        if not gw_script.is_file():
+            gw_script = V3_ROOT / "gateway.py"
+        if gw_script.is_file():
+            children.append(
+                ManagedChild(
+                    name="embedded_gateway",
+                    cmd=[
+                        PYTHON_BIN,
+                        "-B",
+                        "-u",
+                        str(gw_script),
+                        "--bind",
+                        host,
+                        "--panel-port",
+                        str(gw_port),
+                        "--upstream-host",
+                        "127.0.0.1",
+                        "--studio-port",
+                        str(port),
+                        "--tb-port",
+                        str(tb_port),
+                        "--vnc-port",
+                        str(vnc_port),
+                        "--code-port",
+                        str(code_port),
+                    ],
+                    cwd=V3_ROOT,
+                    env=base_env,
+                    log_path=LOGS_DIR / f"gateway_{gw_port}.log",
+                )
+            )
+
     return children
 
 
@@ -208,6 +256,8 @@ def run_service(
     tb_port: int = 6009,
     code_host: str = "0.0.0.0",
     code_port: int = 8085,
+    vnc_port: int = 8082,
+    gateway_port: int = 0,
     enable_tensorboard: bool = True,
     enable_code_server: bool = True,
     enable_worker: bool = True,
@@ -228,6 +278,8 @@ def run_service(
         tb_port=tb_port,
         code_host=code_host,
         code_port=code_port,
+        vnc_port=vnc_port,
+        gateway_port=gateway_port,
         enable_tensorboard=enable_tensorboard,
         enable_code_server=enable_code_server,
         enable_worker=enable_worker,

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import threading
 from typing import Any
@@ -33,12 +34,13 @@ PYTHON_BIN = os.environ.get(
     _DEFAULT_PY if Path(_DEFAULT_PY).is_file() else sys.executable,
 )
 CLI_SCRIPT = RESEARCH_DIR / "cli.py"
-CODE_SERVER_BIN = Path(
-    os.environ.get(
-        "RL_CODE_SERVER_BIN",
-        "/workspace/data/tools/code-server/bin/code-server",
-    )
+_CODE_SERVER_DEFAULT = "/workspace/data/tools/code-server/bin/code-server"
+_CODE_SERVER_RESOLVED = os.environ.get("RL_CODE_SERVER_BIN") or (
+    _CODE_SERVER_DEFAULT
+    if Path(_CODE_SERVER_DEFAULT).is_file()
+    else (shutil.which("code-server") or _CODE_SERVER_DEFAULT)
 )
+CODE_SERVER_BIN = Path(_CODE_SERVER_RESOLVED)
 CODE_SERVER_DATA_DIR = DATA_DIR / "code-server-data"
 CODE_SERVER_EXT_DIR = Path("/home/isaac/.local/share/code-server/extensions")
 CODE_WORKSPACE_FILE = CODE_SERVER_DATA_DIR / "research.code-workspace"

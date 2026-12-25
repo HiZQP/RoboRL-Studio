@@ -39,7 +39,8 @@ venv/
 !research/robots/wheel_biped_ref/configuration/*.usd
 !research/tests/fixtures/**/*.usd
 
-# Local editor / OS metadata
+# Local editor / OS metadata / local env overrides
+.env
 .vscode/
 .idea/
 .DS_Store

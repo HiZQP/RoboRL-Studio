@@ -229,19 +229,22 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
     cfg.compile_control = False
     cfg.gui = False
 
+    sim_backend = str(getattr(args, "sim_backend", None) or os.environ.get("RL_SIM_BACKEND", "isaac") or "isaac")
+    is_mock = sim_backend == "mock"
     run_dir = Path(args.run_dir) if args.run_dir else _default_run_dir(args.exp, "smoke")
     with LabSession(
         cfg,
         run_dir=run_dir,
         mode="smoke",
         gui=False,
-        launch_sim=True,
-        close_sim_on_exit=True,
+        launch_sim=not is_mock,
+        close_sim_on_exit=not is_mock,
+        device="cpu" if is_mock else None,
         repo_dir=RESEARCH_DIR,
     ) as s:
         if entry.build_env is None or entry.build_algo is None:
             raise RuntimeError(f"Experiment '{args.exp}' missing build_env or build_algo")
-        env = entry.build_env(cfg, sim_backend="isaac", device=s.device)
+        env = entry.build_env(cfg, sim_backend=sim_backend, device=s.device)
         try:
             s.write_json("interface_schema.json", env.get_interface_schema())
             algo = entry.build_algo(cfg, env)
@@ -913,6 +916,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_prev.add_argument("--overrides-json", default=None)
     p_prev.set_defaults(func=_cmd_preview_transfer)
 
+    _default_backend = os.environ.get("RL_SIM_BACKEND", "isaac")
+    if _default_backend not in ("isaac", "mock"):
+        _default_backend = "isaac"
+
     p_smoke = sub.add_parser("smoke", help="30-second smoke health check")
     p_smoke.add_argument("exp")
     p_smoke.add_argument("--run-dir", default=None)
@@ -921,6 +928,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_smoke.add_argument("--transfer", default="auto", choices=["auto", "strict", "none"])
     p_smoke.add_argument("--steps", type=int, default=24)
     p_smoke.add_argument("--iters", type=int, default=3)
+    p_smoke.add_argument("--sim-backend", default=_default_backend, choices=["isaac", "mock"])
     p_smoke.set_defaults(func=_cmd_smoke)
 
     p_run = sub.add_parser("run", help="Run full RL training experiment")
@@ -933,7 +941,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--gui", action="store_true")
     p_run.add_argument("--eval-after", action="store_true")
     p_run.add_argument("--record-video", action="store_true")
-    p_run.add_argument("--sim-backend", default="isaac", choices=["isaac", "mock"])
+    p_run.add_argument("--sim-backend", default=_default_backend, choices=["isaac", "mock"])
     p_run.set_defaults(func=_cmd_run)
 
     p_eval = sub.add_parser("eval", help="Evaluate checkpoint with physical suites, MP4 video, and Sim2Sim")
@@ -944,7 +952,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--sim2sim", action="store_true")
     p_eval.add_argument("--suites", default=None)
     p_eval.add_argument("--steps", type=int, default=100)
-    p_eval.add_argument("--sim-backend", default="isaac", choices=["isaac", "mock"])
+    p_eval.add_argument("--sim-backend", default=_default_backend, choices=["isaac", "mock"])
     p_eval.set_defaults(func=_cmd_eval)
 
     p_s2s = sub.add_parser("sim2sim", help="Export ONNX bundle (or reuse existing) and run MuJoCo 3.3.7 Sim2Sim verification")
