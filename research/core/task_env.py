@@ -520,6 +520,13 @@ class TaskEnv:
         saved_ext_force = self._external_force_w.clone()
         saved_dist_timer = self._dist_timer.clone()
         saved_dist_rem = self._dist_remaining.clone()
+        saved_manual_force = (
+            self._manual_external_force_w.clone()
+            if self._manual_external_force_w is not None
+            else None
+        )
+        saved_scene_step_force = self._scene_step_force_w.clone()
+        saved_scene_substep_force = self._scene_substep_force_w.clone()
 
         saved_dr_enabled = self.dr_pipeline.enabled if self.dr_pipeline is not None else None
         saved_dr_force = self._dr_external_force_w.clone()
@@ -543,6 +550,9 @@ class TaskEnv:
                 self._disturbance_fn = None
                 self._disturbance_cfg = {"enabled": False}
                 self._external_force_w.zero_()
+                self._manual_external_force_w = None
+                self._scene_step_force_w.zero_()
+                self._scene_substep_force_w.zero_()
                 self._dist_timer.zero_()
                 self._dist_remaining.zero_()
             yield self
@@ -568,6 +578,9 @@ class TaskEnv:
             self._disturbance_cfg = saved_dist_cfg
             self._disturbance_fn = saved_dist_fn
             self._external_force_w.copy_(saved_ext_force)
+            self._manual_external_force_w = saved_manual_force
+            self._scene_step_force_w.copy_(saved_scene_step_force)
+            self._scene_substep_force_w.copy_(saved_scene_substep_force)
             self._dist_timer.copy_(saved_dist_timer)
             self._dist_remaining.copy_(saved_dist_rem)
 
@@ -1238,6 +1251,8 @@ class TaskEnv:
         self.sensor_pipeline.reset(env_ids)
         self._external_force_w[env_ids] = 0.0
         self._dr_external_force_w[env_ids] = 0.0
+        self._scene_step_force_w[env_ids] = 0.0
+        self._scene_substep_force_w[env_ids] = 0.0
         self._dist_timer[env_ids] = 0.0
         self._dist_remaining[env_ids] = 0.0
 
@@ -1332,8 +1347,12 @@ class TaskEnv:
                     )
                 self._command[env_ids] = sampled
 
-        # Reset per-course scene objects / wind / custom states
-        if self.scene_hooks is not None and self.scene_hooks.enabled:
+        # Reset per-course scene objects / wind / custom states (honoring disable_in_eval)
+        if (
+            self.scene_hooks is not None
+            and self.scene_hooks.enabled
+            and not (self._in_eval_mode and self.scene_hooks.disable_in_eval)
+        ):
             self.scene_hooks.on_reset(self, env_ids)
 
         # Mark history buffers to fill cleanly on next observation compute

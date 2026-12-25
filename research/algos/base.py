@@ -51,3 +51,7 @@ class BaseAlgo(ABC):
         info: dict[str, Any] | None = None,
     ) -> None:
         raise NotImplementedError(f"{self.__class__.__name__} does not implement off-policy observe_transition()")
+
+    # Optional hook to drop cached rollout obs / RNN hidden states after shared-env evaluation
+    def reset_rollout_state(self) -> None:
+        return None

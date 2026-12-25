@@ -340,6 +340,15 @@ class MassPayloadDR(DRTerm):
         self._reset_counts: torch.Tensor | None = None
         self._initialized_once: bool = False
         self.apply_count: int = 0
+        self._warned_physx_ops: set[str] = set()
+
+    def _warn_physx_once(self, op: str, exc: Exception) -> None:
+        if op not in self._warned_physx_ops:
+            self._warned_physx_ops.add(op)
+            print(
+                f"[WARN][DR:{self.name}] PhysX '{op}' failed "
+                f"({type(exc).__name__}: {exc}); falling back to tracked buffer."
+            )
 
     def bind(self, env: Any) -> None:
         n, dev = env.num_envs, env.device
@@ -348,6 +357,7 @@ class MassPayloadDR(DRTerm):
         self._reset_counts = torch.zeros(n, dtype=torch.long, device=dev)
         self._initialized_once = False
         self.apply_count = 0
+        self._warned_physx_ops.clear()
 
         self.mock_base_masses = torch.full((n, 1), float(self.nominal_mass_mock), dtype=torch.float32, device=dev)
         self.mock_masses = self.mock_base_masses.clone()
@@ -360,15 +370,18 @@ class MassPayloadDR(DRTerm):
             try:
                 ids, _ = robot.find_bodies(self.body_pattern)
                 self._body_ids = [int(i) for i in ids] if ids else [0]
-            except Exception:
+            except Exception as exc:
+                self._warn_physx_once("find_bodies", exc)
                 self._body_ids = [0]
             try:
                 self._default_masses_cpu = robot.root_physx_view.get_masses().clone().cpu()
-            except Exception:
+            except Exception as exc:
+                self._warn_physx_once("get_masses", exc)
                 self._default_masses_cpu = None
             try:
                 self._default_inertias_cpu = robot.root_physx_view.get_inertias().clone().cpu()
-            except Exception:
+            except Exception as exc:
+                self._warn_physx_once("get_inertias", exc)
                 self._default_inertias_cpu = None
         else:
             self._body_ids = [0]
@@ -406,8 +419,8 @@ class MassPayloadDR(DRTerm):
                 if last_ratio_cpu is not None:
                     self.applied_inertia_scale[env_ids] = last_ratio_cpu.to(env.device).unsqueeze(-1)
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_physx_once("set_masses/set_inertias", exc)
 
         # Mock / fallback tracking with exact proportional inertia scaling
         assert self.mock_base_masses is not None and self.mock_masses is not None
@@ -455,8 +468,8 @@ class MassPayloadDR(DRTerm):
                 robot.root_physx_view.set_masses(self._default_masses_cpu.clone(), all_ids)
                 if self._default_inertias_cpu is not None:
                     robot.root_physx_view.set_inertias(self._default_inertias_cpu.clone(), all_ids)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_physx_once("restore_masses/inertias", exc)
 
     def on_enable(self, env: Any) -> None:
         if self._saved_deltas is not None and self._initialized_once:
@@ -500,17 +513,28 @@ class FrictionDR(DRTerm):
         self._reset_counts: torch.Tensor | None = None
         self._initialized_once: bool = False
         self.apply_count: int = 0
+        self._warned_physx_ops: set[str] = set()
+
+    def _warn_physx_once(self, op: str, exc: Exception) -> None:
+        if op not in self._warned_physx_ops:
+            self._warned_physx_ops.add(op)
+            print(
+                f"[WARN][DR:{self.name}] PhysX '{op}' failed "
+                f"({type(exc).__name__}: {exc}); friction randomization may not be active in PhysX."
+            )
 
     def bind(self, env: Any) -> None:
         self.applied_friction = torch.ones((env.num_envs, 2), dtype=torch.float32, device=env.device)
         self._reset_counts = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
         self._initialized_once = False
         self.apply_count = 0
+        self._warned_physx_ops.clear()
         robot = getattr(env, "_robot", None)
         if robot is not None:
             try:
                 self._default_materials_cpu = robot.root_physx_view.get_material_properties().clone().cpu()
-            except Exception:
+            except Exception as exc:
+                self._warn_physx_once("get_material_properties", exc)
                 self._default_materials_cpu = None
 
     def _apply_friction(self, env: Any, env_ids: torch.Tensor, s_val: torch.Tensor, d_val: torch.Tensor) -> None:
@@ -526,8 +550,8 @@ class FrictionDR(DRTerm):
                 mats[ids_cpu, :, 0] = s_val.detach().cpu().unsqueeze(-1)
                 mats[ids_cpu, :, 1] = d_val.detach().cpu().unsqueeze(-1)
                 robot.root_physx_view.set_material_properties(mats, ids_cpu)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_physx_once("set_material_properties", exc)
 
     def on_reset(self, env: Any, env_ids: torch.Tensor) -> None:
         if not self.enabled or env_ids.numel() == 0 or self.applied_friction is None:
@@ -561,8 +585,8 @@ class FrictionDR(DRTerm):
             try:
                 all_ids = torch.arange(env.num_envs, dtype=torch.long)
                 robot.root_physx_view.set_material_properties(self._default_materials_cpu.clone(), all_ids)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_physx_once("restore_material_properties", exc)
 
     def on_enable(self, env: Any) -> None:
         if self._saved_friction is not None and self._initialized_once:

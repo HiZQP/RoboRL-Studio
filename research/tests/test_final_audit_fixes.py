@@ -664,3 +664,260 @@ def test_cli_default_train_loop_supports_off_policy_base_algo(tmp_path: Path) ->
         assert "mean_reward" in row0 and "loss/q" in row0
     finally:
         env.close()
+
+
+# ---------------------------------------------------------------------------
+# Final 5-item audit closure regression tests
+# ---------------------------------------------------------------------------
+
+
+def test_periodic_eval_resets_ppo_and_off_policy_rollout_state(tmp_path: Path) -> None:
+    """Periodic eval_interval must flush cached obs/hidden/episode state for both PPO and Off-Policy."""
+    import cli as cli_mod
+    from active_robot import ACTIVE_ROBOT
+    from algos.base import BaseAlgo
+    from algos.networks import ActorCriticGRU, ActorCriticMLP
+    from algos.ppo import PPO, PPOConfig
+    from core.config import discover_experiments
+    from core.session import LabSession
+
+    entries = discover_experiments(RESEARCH_DIR / "experiments", reload=True)
+    entry = next(e for _, e in sorted(entries.items()) if str(e.robot or e.make_cfg().robot) == str(ACTIVE_ROBOT))
+
+    # 1. On-policy recurrent PPO: verify reset_rollout_state() clears _last_obs & GRU hidden after eval
+    cfg_ppo = entry.make_cfg(
+        {"num_envs": 4, "total_iters": 2, "steps_per_env": 4, "eval_interval": 1, "save_interval": 0}
+    )
+    env_ppo = entry.build_env(cfg_ppo, sim_backend="mock", device="cpu")
+    reset_calls_ppo = 0
+    orig_reset_ppo = env_ppo.reset
+
+    def _counting_reset_ppo(*a: Any, **kw: Any) -> Any:
+        nonlocal reset_calls_ppo
+        reset_calls_ppo += 1
+        return orig_reset_ppo(*a, **kw)
+
+    env_ppo.reset = _counting_reset_ppo  # type: ignore[method-assign]
+    policy_gru = ActorCriticGRU(
+        actor_dim=env_ppo.obs_dim,
+        critic_dim=env_ppo.critic_dim,
+        action_dim=env_ppo.action_dim,
+        rnn_hidden=16,
+        mlp_dims=(32,),
+    )
+    ppo = PPO(policy_gru, PPOConfig(num_epochs=1, num_mini_batches=1), device="cpu")
+    ppo_reset_hook_calls = 0
+    orig_ppo_reset_hook = ppo.reset_rollout_state
+
+    def _spy_ppo_reset() -> None:
+        nonlocal ppo_reset_hook_calls
+        ppo_reset_hook_calls += 1
+        orig_ppo_reset_hook()
+
+    ppo.reset_rollout_state = _spy_ppo_reset  # type: ignore[method-assign]
+    try:
+        with LabSession(
+            cfg_ppo, run_dir=tmp_path / "ppo_eval_sync", mode="train", launch_sim=False, close_sim_on_exit=False, device="cpu"
+        ) as s:
+            cli_mod._run_default_train_loop(s, cfg_ppo, env_ppo, ppo)
+        assert ppo_reset_hook_calls == 2
+        assert ppo._last_obs is None
+        assert ppo._h_actor is None and ppo._h_critic is None
+    finally:
+        env_ppo.close()
+
+    # 2. Off-policy: verify first transition after eval starts from fresh post-eval reset obs (step 0)
+    class _TrackingOffPolicy(BaseAlgo):
+        def __init__(self, obs_dim: int, critic_dim: int, action_dim: int) -> None:
+            self.policy = ActorCriticMLP(obs_dim, critic_dim, action_dim, hidden_dims=(32,))
+            self.reset_hook_calls = 0
+            self.obs_history: list[torch.Tensor] = []
+
+        def act(self, obs: Any, deterministic: bool = False, hidden: Any = None) -> Any:
+            p = obs["policy"] if isinstance(obs, dict) else obs
+            return torch.zeros((p.shape[0], self.policy.action_dim), dtype=torch.float32)
+
+        def observe_transition(
+            self,
+            obs: Any,
+            action: torch.Tensor,
+            reward: torch.Tensor,
+            next_obs: Any,
+            done: torch.Tensor,
+            info: dict[str, Any] | None = None,
+        ) -> None:
+            p = obs["policy"] if isinstance(obs, dict) else obs
+            self.obs_history.append(p.detach().clone())
+
+        def reset_rollout_state(self) -> None:
+            self.reset_hook_calls += 1
+
+        def update(self, batch: Any) -> dict[str, float]:
+            return {"loss/q": 0.0}
+
+        def state_dict(self) -> dict[str, Any]:
+            return {"policy_cfg": self.policy.config_dict(), "policy_state_dict": self.policy.state_dict()}
+
+        def load_state_dict(self, state: dict[str, Any], load_optimizer: bool = True) -> None:
+            pass
+
+        def get_inference_policy(self, device: str | torch.device | None = None):
+            return self.policy.act_inference
+
+    cfg_off = entry.make_cfg(
+        {"num_envs": 4, "total_iters": 2, "steps_per_env": 4, "eval_interval": 1, "save_interval": 0}
+    )
+    env_off = entry.build_env(cfg_off, sim_backend="mock", device="cpu")
+    off_algo = _TrackingOffPolicy(env_off.obs_dim, env_off.critic_dim, env_off.action_dim)
+    post_eval_reset_obs: list[torch.Tensor] = []
+    orig_reset_off = env_off.reset
+
+    def _spy_reset_off(*a: Any, **kw: Any) -> Any:
+        out = orig_reset_off(*a, **kw)
+        obs0 = out[0] if isinstance(out, tuple) else out
+        post_eval_reset_obs.append(obs0["policy"].detach().clone())
+        return out
+
+    env_off.reset = _spy_reset_off  # type: ignore[method-assign]
+    try:
+        with LabSession(
+            cfg_off, run_dir=tmp_path / "off_eval_sync", mode="train", launch_sim=False, close_sim_on_exit=False, device="cpu"
+        ) as s:
+            cli_mod._run_default_train_loop(s, cfg_off, env_off, off_algo)
+        assert off_algo.reset_hook_calls == 2
+        assert len(off_algo.obs_history) == 8
+        # Step 4 (first step of iteration 2) must match the fresh post-eval env.reset() obs (not step 3's pre-eval obs!)
+        # post_eval_reset_obs[-2] is the reset right after iter 0's eval (before iter 1 starts);
+        # verify step 4 matches one of the reset obs recorded between iter 0 and iter 1.
+        step4_obs = off_algo.obs_history[4]
+        assert any(torch.allclose(step4_obs, r, atol=1e-6) for r in post_eval_reset_obs[1:])
+    finally:
+        env_off.close()
+
+
+def test_physx_dr_logs_warning_once_on_failure(capsys: pytest.CaptureFixture[str]) -> None:
+    """MassPayloadDR and FrictionDR must emit a visible [WARN] once instead of silently swallowing PhysX errors."""
+    from types import SimpleNamespace
+    from core.dr_pipeline import FrictionDR, MassPayloadDR
+
+    class _FailingPhysXView:
+        def get_masses(self) -> torch.Tensor:
+            return torch.ones((4, 2), dtype=torch.float32)
+
+        def get_inertias(self) -> torch.Tensor:
+            return torch.eye(3, dtype=torch.float32).reshape(1, 1, 9).expand(4, 2, 9).clone()
+
+        def set_masses(self, *a: Any, **kw: Any) -> None:
+            raise RuntimeError("simulated PhysX set_masses failure")
+
+        def get_material_properties(self) -> torch.Tensor:
+            return torch.ones((4, 2, 3), dtype=torch.float32)
+
+        def set_material_properties(self, *a: Any, **kw: Any) -> None:
+            raise RuntimeError("simulated PhysX set_material_properties failure")
+
+    fake_robot = SimpleNamespace(
+        find_bodies=lambda pat: ([0], ["base"]),
+        root_physx_view=_FailingPhysXView(),
+    )
+    fake_env = SimpleNamespace(num_envs=4, device=torch.device("cpu"), _robot=fake_robot)
+
+    mass_dr = MassPayloadDR(mass_delta_range=(0.2, 0.2), apply_once_at_init=False)
+    fric_dr = FrictionDR(static_range=(0.6, 0.6), dynamic_range=(0.5, 0.5), apply_once_at_init=False)
+    mass_dr.bind(fake_env)
+    fric_dr.bind(fake_env)
+
+    ids = torch.arange(4, dtype=torch.long)
+    mass_dr.on_reset(fake_env, ids)
+    mass_dr.on_reset(fake_env, ids)  # second call must be deduplicated
+    fric_dr.on_reset(fake_env, ids)
+    fric_dr.on_reset(fake_env, ids)
+
+    out = capsys.readouterr().out
+    assert out.count("[WARN][DR:mass_payload] PhysX 'set_masses/set_inertias' failed") == 1
+    assert out.count("[WARN][DR:friction] PhysX 'set_material_properties' failed") == 1
+
+
+def test_eval_mode_isolates_scene_and_manual_forces_and_on_reset() -> None:
+    """eval_mode() must clear & restore manual/scene external forces and respect SceneHooks.disable_in_eval on reset."""
+    from core.control_pipeline import ControlPipeline, PositionPD, PositionResidualMapper
+    from core.obs_pipeline import ObsGroup, ObsPipeline, ObsTerm
+    from core.robot_spec import JointGroup, RobotSpec
+    from core.sensors import SensorPipeline
+    from core.task_env import SceneHooks, TaskEnv
+
+    spec = RobotSpec(
+        name="eval_iso_bot",
+        usd_path="/tmp/dummy.usd",
+        sim_dt=0.01,
+        decimation=2,
+        joint_groups=[JointGroup(name="g", joint_names=("j0",), max_torque=10.0, limit=(-1.0, 1.0))],
+    )
+    obs_p = ObsPipeline([ObsGroup(name="policy", terms=[ObsTerm("q", "joint_pos", group="g")])])
+    ctrl_p = ControlPipeline(mapper=PositionResidualMapper("g", scale=0.5), controller=PositionPD("g", kp=20.0, kd=1.0))
+
+    reset_calls = 0
+
+    def _on_reset(_env: Any, _ids: torch.Tensor) -> None:
+        nonlocal reset_calls
+        reset_calls += 1
+
+    hooks = SceneHooks(on_reset=_on_reset, disable_in_eval=True)
+    env = TaskEnv(
+        robot_spec=spec,
+        sensors=SensorPipeline([]),
+        obs_pipeline=obs_p,
+        control_pipeline=ctrl_p,
+        rewards={"alive": (lambda s: torch.ones(s.num_envs, device=s.device), 1.0)},
+        terminations={},
+        scene_hooks=hooks,
+        num_envs=3,
+        device="cpu",
+        sim_backend="mock",
+    )
+    try:
+        assert reset_calls == 1  # initial reset in __init__
+        env.set_external_force([5.0, -2.0, 0.0])
+        env._scene_step_force_w.fill_(3.5)
+        env._scene_substep_force_w.fill_(1.5)
+
+        with env.eval_mode():
+            assert env._manual_external_force_w is None
+            assert float(env._scene_step_force_w.abs().max().item()) == 0.0
+            assert float(env._scene_substep_force_w.abs().max().item()) == 0.0
+            env.reset()
+            assert reset_calls == 1  # skipped because disable_in_eval=True
+
+        assert env._manual_external_force_w is not None
+        assert torch.allclose(env._manual_external_force_w[0], torch.tensor([5.0, -2.0, 0.0]))
+        assert torch.allclose(env._scene_step_force_w, torch.full((3, 3), 3.5))
+        assert torch.allclose(env._scene_substep_force_w, torch.full((3, 3), 1.5))
+        env.reset()
+        assert reset_calls == 2  # resumed after exiting eval_mode
+        assert float(env._scene_step_force_w.abs().max().item()) == 0.0
+    finally:
+        env.close()
+
+
+def test_readonly_core_blocks_source_save_and_lrelu_in_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Backend save_research_source() must enforce readonly_core, and AlgoCfg schema must expose 'lrelu'."""
+    from core.config import AlgoCfg, to_json_schema
+    if str(RESEARCH_DIR.parent) not in sys.path:
+        sys.path.insert(0, str(RESEARCH_DIR.parent))
+    import studio.api as studio_api
+
+    schema = to_json_schema(AlgoCfg())
+    act_field = next(f for f in schema if f["path"] == "activation")
+    assert "lrelu" in act_field["choices"]
+
+    assert studio_api._is_core_protected_path("core/config.py") is True
+    assert studio_api._is_core_protected_path("tasks/rewards.py") is True
+    assert studio_api._is_core_protected_path("eval/suite.py") is True
+    assert studio_api._is_core_protected_path("cli.py") is True
+    assert studio_api._is_core_protected_path("robots/wheel_biped_ref/spec.py") is False
+    assert studio_api._is_core_protected_path("workspace/my_helper.py") is False
+
+    monkeypatch.setattr(studio_api, "_load_workspace_prefs", lambda: {"show_core": False})
+    with pytest.raises(ValueError, match="只读内核"):
+        studio_api.save_research_source("core/config.py", "# blocked\n")
+

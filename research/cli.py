@@ -426,6 +426,17 @@ def _run_default_train_loop(
             )
             stats["eval_score"] = float(ev["score"])
             stats["eval/survival_rate"] = float(ev["survival_rate"])
+            # Periodic eval resets & steps the shared env; clear cached rollout state so the
+            # next training step never pairs a pre-eval obs/hidden with post-eval env state.
+            if hasattr(algo, "reset_rollout_state"):
+                algo.reset_rollout_state()
+            off_obs = None
+            off_ep_ret = None
+            off_ep_len = None
+            if (not on_policy) or getattr(algo, "_last_obs", None) is not None:
+                reset_out = env.reset()
+                if not on_policy:
+                    off_obs = reset_out[0] if isinstance(reset_out, tuple) else reset_out
 
         s.log(it, stats)
 

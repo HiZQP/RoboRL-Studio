@@ -1070,6 +1070,17 @@ def list_research_tree() -> dict[str, Any]:
     }
 
 
+_READONLY_CORE_PREFIXES: tuple[str, ...] = ("core/", "tasks/", "eval/")
+_READONLY_CORE_FILES: frozenset[str] = frozenset(
+    {"cli.py", "course_manager.py", "onboarding.py", "active_robot.py"}
+)
+
+
+def _is_core_protected_path(clean_rel: str) -> bool:
+    rel = clean_rel.strip().lstrip("/")
+    return rel in _READONLY_CORE_FILES or any(rel.startswith(p) for p in _READONLY_CORE_PREFIXES)
+
+
 def save_research_source(rel_path: str, content: Any) -> dict[str, Any]:
     """Validate and atomically save an edited text file inside /workspace/v3/research/."""
     if not isinstance(content, str):
@@ -1082,6 +1093,10 @@ def save_research_source(rel_path: str, content: Any) -> dict[str, Any]:
         raise ValueError(f"File too large ({len(raw_bytes)} > {_SOURCE_SAVE_MAX_BYTES} bytes)")
 
     target, clean_rel = _resolve_research_file(rel_path, allow_new=False)
+    if _is_core_protected_path(clean_rel) and not bool(_load_workspace_prefs().get("show_core", False)):
+        raise ValueError(
+            f"文件 {clean_rel} 属于平台只读内核，当前已启用只读保护；请先在顶部「🔒 内核」解锁后再保存。"
+        )
 
     # Validate Python syntax strictly BEFORE touching disk
     if target.suffix.lower() == ".py":

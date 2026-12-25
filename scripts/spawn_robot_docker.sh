@@ -890,7 +890,7 @@ cat <<EOF > "${HOST_DIR}/README.md"
 - **Web Cockpit**: \`http://<host>:${PANEL_PORT}/\`
 - **TensorBoard**: \`http://<host>:${PANEL_PORT}/tensorboard/\`
 - **3D noVNC**: \`http://<host>:${PANEL_PORT}/vnc/\`
-- **VS Code IDE**: \`http://<host>:${PANEL_PORT}/code/?folder=/workspace/v3/research\`
+- **VS Code IDE**: \`http://<host>:${PANEL_PORT}/code/?workspace=/workspace/v3/data/code-server-data/research.code-workspace\`
 
 ## Quick Start
 

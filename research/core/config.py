@@ -98,7 +98,7 @@ class AlgoCfg:
         group="algo",
         description="Optional asymmetric critic hidden layer widths (defaults to hidden_dims)",
     )
-    activation: str = cfg_field("elu", group="algo", description="Network activation", choices=["elu", "relu", "tanh", "silu"])
+    activation: str = cfg_field("elu", group="algo", description="Network activation", choices=["elu", "relu", "tanh", "silu", "lrelu"])
     init_noise_std: float = cfg_field(0.25, group="algo", description="Initial action std", min_val=0.01, max_val=2.0)
     empirical_norm: bool = cfg_field(True, group="algo", description="Enable EmpiricalNormalizer")
     norm_eps: float = cfg_field(1e-2, group="algo", description="EmpiricalNormalizer epsilon", min_val=1e-8, max_val=1.0)

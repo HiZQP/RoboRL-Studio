@@ -148,6 +148,16 @@ class PPO(BaseAlgo):
 
         return _infer
 
+    def reset_rollout_state(self) -> None:
+        """Clear cached rollout obs, recurrent hidden states, and in-progress episode accumulators."""
+        self._last_obs = None
+        self._h_actor = None
+        self._h_critic = None
+        if self._ep_ret_buf is not None:
+            self._ep_ret_buf.zero_()
+        if self._ep_len_buf is not None:
+            self._ep_len_buf.zero_()
+
     @torch.no_grad()
     def collect_rollout(self, env: Any, steps: int) -> RolloutBatch:
         t0 = time.perf_counter()
