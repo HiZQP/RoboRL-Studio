@@ -7,7 +7,7 @@ Serves /workspace/v3/studio/web/ static assets AND complete JSON REST API includ
 - Multi-run comparison with standardized physical metrics, overlaid curves, Config Diff & Git Diff
 - HTTP 206 Partial Content byte-range MP4 video streaming for synchronized multi-run playback
 - Model starring/labeling, interface_schema inspection, ONNX/TorchScript/Bundle export & download
-- Independent VNC 3D viewer control & 1/2-way V100 concurrency toggle
+- Independent VNC 3D viewer control & 1/2-way GPU concurrency toggle
 """
 
 from __future__ import annotations

@@ -483,14 +483,14 @@
     const w = S.state?.worker || {};
     const mc = w.max_concurrency || 1;
     node.innerHTML = `
-      <div class="row m0b"><small><b>V100 并发槽</b> · 当前 ${w.active_slots ?? 0}/${mc}</small><small>${esc(gateText(w.gate_reason))}</small></div>
+      <div class="row m0b"><small><b>GPU 并发槽</b> · 当前 ${w.active_slots ?? 0}/${mc}</small><small>${esc(gateText(w.gate_reason))}</small></div>
       <div class="slotBtns">${[1, 2].map((n) => `<button type="button" class="slotBtn ${mc === n ? "active" : ""}" data-slots="${n}">${n} 并发</button>`).join("")}</div>
       <small class="muted">门控：空闲显存 ≥ ${w.min_vram_mib ?? 5500} MiB · 空闲内存 ≥ ${w.min_ram_mib ?? 4500} MiB · 错峰 ${w.stagger_sec ?? 20}s · GUI 独占</small>`;
     node.querySelectorAll("[data-slots]").forEach((b) => {
       b.onclick = async () => {
         try {
           await api("/api/worker_config", { method: "POST", body: { max_concurrency: Number(b.dataset.slots) } });
-          notice(`V100 并发上限已切换为 ${b.dataset.slots}`);
+          notice(`GPU 并发上限已切换为 ${b.dataset.slots}`);
           S.sig = {};
           refresh();
         } catch (e) { fail("切换并发失败：" + e.message); }
@@ -524,9 +524,16 @@
     const s = S.state;
     const g = s.telemetry?.gpu || {}, ram = s.telemetry?.ram || {}, disk = s.telemetry?.disk || {};
     $("resourceTime").textContent = when(s.time);
+    const gpuModel = $("gpuModelLine");
+    if (gpuModel) {
+      const gname = String(g.name || "").trim();
+      const hasName = Boolean(g.available && gname && gname.toLowerCase() !== "unavailable");
+      gpuModel.textContent = hasName ? gname : "";
+      gpuModel.hidden = !hasName;
+    }
     const rows = [
-      ["V100 计算利用率", g.util, 100, `${g.util ?? "—"}%${g.pstate ? " (" + g.pstate + ")" : ""}`],
-      ["V100 显存", g.vram_used_mib, g.vram_total_mib, `${asGiB(g.vram_used_mib)} / ${asGiB(g.vram_total_mib)}`],
+      ["GPU 计算利用率", g.util, 100, `${g.util ?? "—"}%${g.pstate ? " (" + g.pstate + ")" : ""}`],
+      ["GPU 显存", g.vram_used_mib, g.vram_total_mib, `${asGiB(g.vram_used_mib)} / ${asGiB(g.vram_total_mib)}`],
       [ram.cgroup_limited ? "容器内存配额" : "系统内存", ram.used_mib, ram.total_mib, `${asGiB(ram.used_mib)} / ${asGiB(ram.total_mib)}`],
       ["数据盘已用", disk.used_gb, disk.total_gb, `剩余 ${disk.free_gb ?? "—"} GiB`],
     ];
@@ -1640,7 +1647,7 @@
     try {
       const res = await api("/api/smoke", { method: "POST", body: { exp_id: expId, tag: "dev-smoke" } });
       S.codeSmokeRunId = res.run_id;
-      box.innerHTML = `<div class="row m0"><span>已入队 <b class="mono">${esc(res.run_id)}</b>（等待 V100 完成，无需离开编辑器）</span><button type="button" class="btnSm sideIconBtn" id="codeSmokeDismiss">✕</button></div>`;
+      box.innerHTML = `<div class="row m0"><span>已入队 <b class="mono">${esc(res.run_id)}</b>（等待 GPU 完成，无需离开编辑器）</span><button type="button" class="btnSm sideIconBtn" id="codeSmokeDismiss">✕</button></div>`;
       if ($("codeSmokeDismiss")) $("codeSmokeDismiss").onclick = () => { box.hidden = true; };
       notice(`开发态 30 秒冒烟体检已提交：${res.run_id}`);
       refresh();
@@ -2138,7 +2145,7 @@
   function renderQueueInlineSlots(node) {
     const w = S.state?.worker || {};
     const mc = w.max_concurrency || 1;
-    node.innerHTML = `<small class="muted"><b>V100</b> ${w.active_slots ?? 0}/${mc} 槽位（并发可在总览调整）</small>`;
+    node.innerHTML = `<small class="muted"><b>GPU</b> ${w.active_slots ?? 0}/${mc} 槽位（并发可在总览调整）</small>`;
   }
 
   function renderQueue() {
@@ -3829,7 +3836,7 @@
   async function stopViewer() {
     try {
       await api("/api/viewer", { method: "POST", body: { action: "stop" } });
-      notice("已停止 3D 视图并释放 V100");
+      notice("已停止 3D 视图并释放 GPU");
       refresh();
     } catch (e) { fail("停止 3D 视图失败：" + e.message); }
   }

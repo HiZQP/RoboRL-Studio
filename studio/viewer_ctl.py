@@ -223,7 +223,7 @@ def start_viewer(
     active = store.list_active_runs()
     queued = store.list_queued_runs()
     if active or queued:
-        raise ValueError("当前队列中有训练或评估任务占用 V100，请等待任务完成或先暂停/取消。")
+        raise ValueError("当前队列中有训练或评估任务占用 GPU，请等待任务完成或先暂停/取消。")
 
     stop_viewer()
 

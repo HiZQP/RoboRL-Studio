@@ -39,7 +39,7 @@
 ### 1. Run Unit Tests & Mock Smoke Check (No GPU / Isaac Sim Required)
 
 ```bash
-git clone https://github.com/<your-org>/RoboRL-Studio.git
+git clone https://github.com/HiZQP/RoboRL-Studio.git
 cd RoboRL-Studio
 
 pip install -e ".[research,dev]"
@@ -78,6 +78,12 @@ Spawn a completely isolated workspace, Docker container, Git repository, host ga
 ```
 
 The new instance initializes `ACTIVE_ROBOT = None`, automatically opening the **4-Step Robot Onboarding Wizard** (upload `.urdf` / `.zip` / `.usd` -> auto-detect joints & support footprint -> scaffold 5 robot entry files + starter course -> run a smoke check).
+
+### Hardware & GPU Compatibility
+
+- **Auto-Detected Hardware Telemetry**: GPU model name, VRAM capacity, temperature, power limit, and container cgroup RAM quota are queried dynamically via `nvidia-smi` and `/sys/fs/cgroup` — no code edits needed across Volta / Ampere / Ada / Hopper GPUs.
+- **3D Viewport Compatibility**: The interactive noVNC 3D viewer (`studio/gui.kit` + `studio/viewer_runner.py`) uses OpenUSD Storm rasterization so it works reliably on both non-RTX compute GPUs (e.g., Tesla V100) and modern RTX GPUs.
+- **Configurable Queue Gating**: Worker concurrency defaults (`RL_MAX_CONCURRENCY=1`, `RL_MIN_VRAM_MIB=5500`, `RL_MIN_RAM_MIB=4500`, `RL_STAGGER_SEC=20`) can be customized via environment variables or `data/worker_config.json`, and Docker limits via `--gpu`, `--mem`, and `--cpus` in `scripts/spawn_robot_docker.sh`.
 
 ---
 

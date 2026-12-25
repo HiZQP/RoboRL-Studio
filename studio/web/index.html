@@ -95,7 +95,8 @@
     <div id="dashboard">
       <aside>
         <article>
-          <div class="row"><h2>V100 资源</h2><small id="resourceTime"></small></div>
+          <div class="row"><h2 id="gpuCardTitle">GPU 资源</h2><small id="resourceTime"></small></div>
+          <div id="gpuModelLine" class="muted fs12 mono" style="margin:-2px 0 8px" hidden></div>
           <div id="resourceRows"></div>
           <div id="workerSlotBar" class="workerSlotBar"></div>
         </article>
@@ -519,8 +520,8 @@
       <label id="viewerModelWrap" hidden>回放模型<select id="viewerModel"></select></label>
     </div>
     <div class="actions m0b">
-      <button id="viewerStart" type="button" class="primary btnSm" title="训练/评估入队时将自动释放 V100">▶ 启动 3D 视图</button>
-      <button id="viewerStop" type="button" class="bad btnSm" disabled>■ 停止释放 V100</button>
+      <button id="viewerStart" type="button" class="primary btnSm" title="训练/评估入队时将自动释放 GPU">▶ 启动 3D 视图</button>
+      <button id="viewerStop" type="button" class="bad btnSm" disabled>■ 停止释放 GPU</button>
     </div>
     <p id="viewerError" class="warnBox" hidden></p>
     <div class="vncFrameWrap">
@@ -528,7 +529,7 @@
         <div class="vncPlaceholderInner">
           <div class="vncPlaceholderIcon">🎥</div>
           <strong>3D 实时视图未启动</strong>
-          <p class="m0">选择模式与课程后，点击「启动 3D 视图」在 V100 上加载实时仿真画面。</p>
+          <p class="m0">选择模式与课程后，点击「启动 3D 视图」在 GPU 上加载实时仿真画面。</p>
         </div>
       </div>
       <iframe id="vncDrawerFrame" title="noVNC 3D 仿真画面" hidden></iframe>

@@ -918,7 +918,7 @@ Unit file: \`${HOST_DIR}/${SYSTEMD_UNIT}\`
 git clone ${SSH_HOST}:${HOST_RESEARCH_DIR}
 \`\`\`
 
-Opening \`http://${DISPLAY_HOST}:${PANEL_PORT}/\` for the first time automatically launches the **4-Step Robot Onboarding Wizard** (\`ACTIVE_ROBOT = None\`) so you can upload a \`.urdf\` / \`.zip\` / \`.usd\`, configure joint groups & control laws, and run your first 30-second V100 smoke check.
+Opening \`http://${DISPLAY_HOST}:${PANEL_PORT}/\` for the first time automatically launches the **4-Step Robot Onboarding Wizard** (\`ACTIVE_ROBOT = None\`) so you can upload a \`.urdf\` / \`.zip\` / \`.usd\`, configure joint groups & control laws, and run your first 30-second GPU smoke check.
 
 ## Remote CLI (Windows / Local)
 

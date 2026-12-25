@@ -133,7 +133,7 @@ RoboRL-Studio/
 无需启动 Isaac Sim 或 NVIDIA GPU，在任意具备 Python 3.10+ 和 PyTorch 的环境中即可直接运行全部单元测试或纯 Mock 训练：
 
 ```bash
-git clone https://github.com/<your-org>/RoboRL-Studio.git
+git clone https://github.com/HiZQP/RoboRL-Studio.git
 cd RoboRL-Studio
 
 # 运行单元测试套件（使用内置 wheel_biped_ref 与多形态测试夹具，纯 Mock 后端）
@@ -178,6 +178,13 @@ export RL_PANEL_PORT=18092
 ```
 
 新派生实例会自动将 `research/active_robot.py` 初始化为 `ACTIVE_ROBOT = None`：首次打开 `http://<server-ip>:18094/` 时将自动弹出 **4 步机器人导入向导**（上传 `.urdf` / `.zip` / `.usd` → 自动推断关节组、自由度与支撑足印 → 生成 5 个标准入口文件与首门基线课程 → 立即跑 30 秒冒烟体检）。
+
+### 硬件与 GPU 适配说明
+
+- **自动识别显卡与容器配额**：面板中的 GPU 型号、显存总量、温度、功耗上限以及容器 cgroup 内存配额全部通过 `nvidia-smi` 和系统接口实时自动探测，无需修改代码即可适配任意 NVIDIA 显卡（Volta / Turing / Ampere / Ada / Hopper）。
+- **3D 视图渲染兼容**：内置 noVNC 3D 视口（`studio/gui.kit` + `studio/viewer_runner.py`）默认采用 OpenUSD Storm 光栅化路径，不强依赖硬件 RT Core，在无光追核心的老一代计算卡（如 Tesla V100）和现代 RTX 显卡上均可稳定运行。
+- **并发与资源门控可配置**：任务队列默认按单卡 16 GiB 显存设了保守门控阈值（`RL_MAX_CONCURRENCY=1`、`RL_MIN_VRAM_MIB=5500`、`RL_MIN_RAM_MIB=4500`、`RL_STAGGER_SEC=20`），并支持在 Web 面板总览一键切换 1/2 并发，或通过上述环境变量 / `data/worker_config.json` 按你的服务器配置自由调整。
+- **容器资源配额**：`scripts/spawn_robot_docker.sh` 默认 `--mem 24g --cpus 40 --gpu all`，请按你的宿主机显存、内存与 CPU 核心数通过命令行参数覆盖。
 
 ---
 

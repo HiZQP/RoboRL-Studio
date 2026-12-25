@@ -1,7 +1,8 @@
 """GPU Queue Worker daemon for RL-Lab v3 Studio (stdlib only).
 
-Polls studio.db for queued jobs (smoke / run / eval), enforces 1- or 2-way V100 concurrency
-gated by free VRAM (>= 5500 MiB), free cgroup RAM (>= 4500 MiB), launch stagger (20s),
+Polls studio.db for queued jobs (smoke / run / eval), enforces 1- or 2-way GPU concurrency
+gated by free VRAM (default >= 5500 MiB, configurable via RL_MIN_VRAM_MIB), free cgroup RAM
+(default >= 4500 MiB, configurable via RL_MIN_RAM_MIB), launch stagger (20s),
 and exclusive GUI/VNC lock. Automatically stops the v3 VNC viewer before launching a GPU job.
 """
 

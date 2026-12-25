@@ -16,10 +16,10 @@ WORKER_CONFIG_PATH = DATA_DIR / "worker_config.json"
 WORKER_STATE_PATH = DATA_DIR / "worker_state.json"
 
 DEFAULT_WORKER_CONFIG: dict[str, Any] = {
-    "max_concurrency": 1,
-    "min_vram_mib": 5500,
-    "min_ram_mib": 4500,
-    "stagger_sec": 20,
+    "max_concurrency": int(os.environ.get("RL_MAX_CONCURRENCY", "1")),
+    "min_vram_mib": int(os.environ.get("RL_MIN_VRAM_MIB", "5500")),
+    "min_ram_mib": int(os.environ.get("RL_MIN_RAM_MIB", "4500")),
+    "stagger_sec": int(os.environ.get("RL_STAGGER_SEC", "20")),
 }
 
 _cache_lock = threading.Lock()

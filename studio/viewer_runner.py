@@ -1,4 +1,4 @@
-"""Standalone VNC 3D pose/policy viewer subprocess runner (V100 OpenUSD Storm).
+"""Standalone VNC 3D pose/policy viewer subprocess runner (OpenUSD Storm, Volta+ / RTX compatible).
 
 IMPORTANT: This script is ONLY executed as an isolated child subprocess by viewer_ctl.py
 with PYTHONPATH=/workspace/v3/research and DISPLAY=:99.
@@ -61,8 +61,8 @@ def _copy_display_geometry(source: Any, geometry: Any, stage: Any, target: Any) 
 class _DirectStormViewport:
     """OpenUSD Storm -> owned OpenGL FBO -> CPU RGBA -> Kit Viewport ByteImageProvider.
 
-    Bypasses Kit 106's broken GL/Vulkan render-product interop on Volta V100 while preserving
-    native Kit viewport orbit/pan/zoom camera interaction.
+    Bypasses Kit 106's GL/Vulkan render-product interop issue on non-RTX GPUs (e.g. Volta)
+    while preserving native Kit viewport orbit/pan/zoom camera interaction across Volta/RTX GPUs.
     """
 
     def __init__(self, stage: Any) -> None:
@@ -124,13 +124,13 @@ class _DirectStormViewport:
         self.height = max(64, int(res[1] * self.render_scale))
 
         if not glfw.init():
-            raise RuntimeError("GLFW initialization failed for V100 Storm viewport")
+            raise RuntimeError("GLFW initialization failed for OpenUSD Storm viewport")
         glfw.window_hint(glfw.VISIBLE, glfw.FALSE)
         self.gl_window = glfw.create_window(
-            self.width, self.height, "RL-Lab v3 Storm FBO", None, None
+            self.width, self.height, "RoboRL-Studio Storm FBO", None, None
         )
         if not self.gl_window:
-            raise RuntimeError("OpenGL context creation failed for V100 Storm viewport")
+            raise RuntimeError("OpenGL context creation failed for OpenUSD Storm viewport")
 
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="RLv3-Storm")
         self.executor.submit(self._initialize_gl).result(timeout=60)
@@ -538,7 +538,7 @@ def main() -> int:
         {"pid": os.getpid(), "step": 0, "valid_frames": 0, "fps": 0.0, "mode": mode, "exp_id": exp_id},
     )
 
-    # 1. Boot V100 Storm Isaac Kit app BEFORE importing torch/isaaclab/research
+    # 1. Boot OpenUSD Storm Isaac Kit app BEFORE importing torch/isaaclab/research
     kit_file = Path(__file__).resolve().parent / "gui.kit"
     from isaaclab.app import AppLauncher
 
