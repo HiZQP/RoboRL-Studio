@@ -1,0 +1,49 @@
+# Runtime data, training runs, logs, PIDs, uploads, caches
+data/
+outputs/
+*.log
+*.pid
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Trained weights, exported bundles, videos & large binary assets
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.ts
+*.zip
+*.mp4
+*.avi
+*.mov
+.asset_hash
+
+# Large CAD / mesh / USD assets (keep built-in lightweight reference & test fixtures)
+*.usd
+*.usdc
+*.stl
+*.obj
+*.dae
+!research/robots/wheel_biped_ref/*.usd
+!research/robots/wheel_biped_ref/configuration/*.usd
+!research/tests/fixtures/**/*.usd
+
+# Local editor / OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.code-workspace

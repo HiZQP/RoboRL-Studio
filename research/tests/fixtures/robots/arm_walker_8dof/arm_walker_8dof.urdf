@@ -1,0 +1,228 @@
+<?xml version="1.0"?>
+<robot name="arm_walker_8dof">
+  <material name="chassis_slate"><color rgba="0.18 0.24 0.34 1.0"/></material>
+  <material name="leg_cyan"><color rgba="0.15 0.68 0.85 1.0"/></material>
+  <material name="leg_teal"><color rgba="0.12 0.56 0.72 1.0"/></material>
+  <material name="shin_silver"><color rgba="0.72 0.76 0.82 1.0"/></material>
+  <material name="wheel_dark"><color rgba="0.12 0.13 0.16 1.0"/></material>
+  <material name="arm_gold"><color rgba="0.92 0.72 0.20 1.0"/></material>
+  <material name="arm_red"><color rgba="0.88 0.28 0.22 1.0"/></material>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="8.0"/>
+      <inertia ixx="0.069333" iyy="0.085333" izz="0.120533" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.32 0.28 0.16"/></geometry>
+      <material name="chassis_slate"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.32 0.28 0.16"/></geometry>
+    </collision>
+  </link>
+
+  <link name="turret_link">
+    <inertial>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <mass value="0.8"/>
+      <inertia ixx="0.000960" iyy="0.000960" izz="0.001440" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.06" length="0.06"/></geometry>
+      <material name="arm_gold"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.06" length="0.06"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_yaw" type="revolute">
+    <parent link="base_link"/>
+    <child link="turret_link"/>
+    <origin xyz="0 0 0.08" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.57" upper="1.57" effort="20.0" velocity="10.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="arm_link">
+    <inertial>
+      <origin xyz="0.14 0 0" rpy="0 0 0"/>
+      <mass value="0.7"/>
+      <inertia ixx="0.000292" iyy="0.004719" izz="0.004719" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.14 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.28 0.05 0.05"/></geometry>
+      <material name="arm_red"/>
+    </visual>
+    <collision>
+      <origin xyz="0.14 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.28 0.05 0.05"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_pitch" type="revolute">
+    <parent link="turret_link"/>
+    <child link="arm_link"/>
+    <origin xyz="0 0 0.06" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.2" upper="1.2" effort="20.0" velocity="10.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="thigh_R">
+    <inertial>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <mass value="1.2"/>
+      <inertia ixx="0.006062" iyy="0.006062" izz="0.000605" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.055 0.055 0.24"/></geometry>
+      <material name="leg_teal"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.055 0.055 0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="leg_R_hip" type="revolute">
+    <parent link="base_link"/>
+    <child link="thigh_R"/>
+    <origin xyz="0 -0.1750 -0.04" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.2" upper="1.4" effort="60.0" velocity="15.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="shin_R">
+    <inertial>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.004969" iyy="0.004969" izz="0.000337" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.045 0.045 0.24"/></geometry>
+      <material name="shin_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.045 0.045 0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="leg_R_knee" type="revolute">
+    <parent link="thigh_R"/>
+    <child link="shin_R"/>
+    <origin xyz="0 0 -0.24" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.2" upper="-0.15" effort="60.0" velocity="15.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="wheel_R_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.002692" iyy="0.002692" izz="0.005000" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.048"/></geometry>
+      <material name="wheel_dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.048"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_R" type="continuous">
+    <parent link="shin_R"/>
+    <child link="wheel_R_link"/>
+    <origin xyz="0 -0.0450 -0.24" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="25.0" velocity="30.0"/>
+    <dynamics damping="0.02" friction="0.0"/>
+  </joint>
+
+  <link name="thigh_L">
+    <inertial>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <mass value="1.2"/>
+      <inertia ixx="0.006062" iyy="0.006062" izz="0.000605" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.055 0.055 0.24"/></geometry>
+      <material name="leg_cyan"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.055 0.055 0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="leg_L_hip" type="revolute">
+    <parent link="base_link"/>
+    <child link="thigh_L"/>
+    <origin xyz="0 0.1750 -0.04" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.2" upper="1.4" effort="60.0" velocity="15.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="shin_L">
+    <inertial>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.004969" iyy="0.004969" izz="0.000337" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.045 0.045 0.24"/></geometry>
+      <material name="shin_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.12" rpy="0 0 0"/>
+      <geometry><box size="0.045 0.045 0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="leg_L_knee" type="revolute">
+    <parent link="thigh_L"/>
+    <child link="shin_L"/>
+    <origin xyz="0 0 -0.24" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.2" upper="-0.15" effort="60.0" velocity="15.0"/>
+    <dynamics damping="0.05" friction="0.0"/>
+  </joint>
+
+  <link name="wheel_L_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.002692" iyy="0.002692" izz="0.005000" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.048"/></geometry>
+      <material name="wheel_dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.57079632679 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.048"/></geometry>
+    </collision>
+  </link>
+  <joint name="wheel_L" type="continuous">
+    <parent link="shin_L"/>
+    <child link="wheel_L_link"/>
+    <origin xyz="0 0.0450 -0.24" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="25.0" velocity="30.0"/>
+    <dynamics damping="0.02" friction="0.0"/>
+  </joint>
+
+</robot>

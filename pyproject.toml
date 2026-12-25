@@ -1,0 +1,42 @@
+[project]
+name = "roborl-studio"
+version = "3.0.0"
+description = "机器人 RL 研训台 (RoboRL-Studio) — Morphology-agnostic robotics RL research, rapid experimentation, Sim2Sim & deployment SDK platform"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+keywords = [
+    "robotics",
+    "reinforcement-learning",
+    "isaac-lab",
+    "mujoco",
+    "sim2sim",
+    "sim2real",
+    "ppo",
+    "onnx",
+]
+
+# Note: `studio/` (control plane) and `cli/rl_v3.py` use Python standard library only.
+# Training/evaluation dependencies below are typically provided inside the Isaac Lab Docker image.
+dependencies = []
+
+[project.optional-dependencies]
+research = [
+    "torch>=2.1",
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+    "onnx>=1.15",
+]
+sim2sim = [
+    "mujoco>=3.1",
+    "imageio>=2.31",
+    "imageio-ffmpeg>=0.4.9",
+]
+dev = [
+    "pytest>=7.4",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["research", "."]
+testpaths = ["research/tests"]
+addopts = "-q"

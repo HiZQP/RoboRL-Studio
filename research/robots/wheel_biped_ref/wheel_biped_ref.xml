@@ -1,0 +1,73 @@
+<mujoco model="wheel_biped_ref">
+  <compiler angle="radian" coordinate="local"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <visual>
+    <headlight diffuse="0.72 0.72 0.75" ambient="0.36 0.36 0.38" specular="0.25 0.25 0.25"/>
+    <global offwidth="960" offheight="540"/>
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.14 0.17 0.22" rgb2="0.20 0.24 0.30" width="512" height="512"/>
+    <material name="floor_mat" texture="grid" texrepeat="24 24" reflectance="0.12"/>
+    <material name="chassis_slate" rgba="0.18 0.26 0.38 1"/>
+    <material name="front_led" rgba="0.20 0.92 0.65 1"/>
+    <material name="leg_cyan" rgba="0.15 0.68 0.85 1"/>
+    <material name="leg_teal" rgba="0.12 0.56 0.72 1"/>
+    <material name="shin_silver" rgba="0.72 0.76 0.82 1"/>
+    <material name="wheel_dark" rgba="0.11 0.12 0.15 1"/>
+    <material name="spoke_accent" rgba="0.95 0.62 0.18 1"/>
+    <material name="arm_gold" rgba="0.92 0.72 0.20 1"/>
+    <material name="arm_red" rgba="0.88 0.28 0.22 1"/>
+  </asset>
+  <worldbody>
+    <light pos="2 -3 5" dir="-0.3 0.5 -0.8" diffuse="0.9 0.9 0.9"/>
+    <light pos="-2 3 4" dir="0.3 -0.5 -0.8" diffuse="0.4 0.45 0.5"/>
+    <geom name="floor" type="plane" size="40 40 0.1" material="floor_mat" friction="1.1 0.005 0.0001"/>
+    <body name="base_link" pos="0 0 0.56">
+      <freejoint name="root_free"/>
+      <inertial pos="0 0 0" mass="8.0" diaginertia="0.069333 0.085333 0.120533"/>
+      <geom name="chassis_geom" type="box" size="0.16 0.14 0.08" material="chassis_slate"/>
+      <geom name="front_marker" type="box" pos="0.165 0 0.02" size="0.01 0.08 0.018" material="front_led" contype="0" conaffinity="0"/>
+
+      <body name="thigh_L" pos="0 0.1750 -0.04">
+        <joint name="leg_L_hip" type="hinge" axis="0 1 0" limited="true" range="-1.2 1.4" damping="0.05"/>
+        <inertial pos="0 0 -0.12" mass="1.2" diaginertia="0.006062 0.006062 0.000605"/>
+        <geom name="thigh_L_geom" type="box" pos="0 0 -0.12" size="0.0275 0.0275 0.12" material="leg_cyan"/>
+        <body name="shin_L" pos="0 0 -0.24">
+          <joint name="leg_L_knee" type="hinge" axis="0 1 0" limited="true" range="-2.2 -0.15" damping="0.05"/>
+          <inertial pos="0 0 -0.12" mass="1.0" diaginertia="0.004969 0.004969 0.000337"/>
+          <geom name="shin_L_geom" type="box" pos="0 0 -0.12" size="0.0225 0.0225 0.12" material="shin_silver"/>
+          <body name="wheel_L_link" pos="0 0.0450 -0.24">
+            <joint name="wheel_L" type="hinge" axis="0 1 0" limited="false" damping="0.02"/>
+            <inertial pos="0 0 0" mass="1.0" diaginertia="0.002692 0.005000 0.002692"/>
+            <geom name="wheel_L_geom" type="cylinder" size="0.1 0.0240" quat="0.7071068 0.7071068 0 0" material="wheel_dark" friction="1.1 0.005 0.0001"/>
+            <geom name="wheel_L_spoke" type="box" size="0.08 0.026 0.012" material="spoke_accent" contype="0" conaffinity="0"/>
+          </body>
+        </body>
+      </body>
+      <body name="thigh_R" pos="0 -0.1750 -0.04">
+        <joint name="leg_R_hip" type="hinge" axis="0 1 0" limited="true" range="-1.2 1.4" damping="0.05"/>
+        <inertial pos="0 0 -0.12" mass="1.2" diaginertia="0.006062 0.006062 0.000605"/>
+        <geom name="thigh_R_geom" type="box" pos="0 0 -0.12" size="0.0275 0.0275 0.12" material="leg_teal"/>
+        <body name="shin_R" pos="0 0 -0.24">
+          <joint name="leg_R_knee" type="hinge" axis="0 1 0" limited="true" range="-2.2 -0.15" damping="0.05"/>
+          <inertial pos="0 0 -0.12" mass="1.0" diaginertia="0.004969 0.004969 0.000337"/>
+          <geom name="shin_R_geom" type="box" pos="0 0 -0.12" size="0.0225 0.0225 0.12" material="shin_silver"/>
+          <body name="wheel_R_link" pos="0 -0.0450 -0.24">
+            <joint name="wheel_R" type="hinge" axis="0 1 0" limited="false" damping="0.02"/>
+            <inertial pos="0 0 0" mass="1.0" diaginertia="0.002692 0.005000 0.002692"/>
+            <geom name="wheel_R_geom" type="cylinder" size="0.1 0.0240" quat="0.7071068 0.7071068 0 0" material="wheel_dark" friction="1.1 0.005 0.0001"/>
+            <geom name="wheel_R_spoke" type="box" size="0.08 0.026 0.012" material="spoke_accent" contype="0" conaffinity="0"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="leg_L_hip_act" joint="leg_L_hip" ctrlrange="-60.0 60.0"/>
+    <motor name="leg_L_knee_act" joint="leg_L_knee" ctrlrange="-60.0 60.0"/>
+    <motor name="leg_R_hip_act" joint="leg_R_hip" ctrlrange="-60.0 60.0"/>
+    <motor name="leg_R_knee_act" joint="leg_R_knee" ctrlrange="-60.0 60.0"/>
+    <motor name="wheel_L_act" joint="wheel_L" ctrlrange="-25.0 25.0"/>
+    <motor name="wheel_R_act" joint="wheel_R" ctrlrange="-25.0 25.0"/>
+  </actuator>
+</mujoco>

@@ -1,0 +1,36 @@
+<mujoco model="cartpole_demo">
+  <compiler angle="radian" coordinate="local"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <visual>
+    <headlight diffuse="0.7 0.7 0.7" ambient="0.35 0.35 0.35" specular="0.2 0.2 0.2"/>
+    <global offwidth="960" offheight="540"/>
+  </visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.16 0.19 0.24" rgb2="0.22 0.26 0.32" width="512" height="512"/>
+    <material name="floor_mat" texture="grid" texrepeat="16 16" reflectance="0.15"/>
+    <material name="rail_mat" rgba="0.35 0.38 0.42 1"/>
+    <material name="cart_mat" rgba="0.18 0.52 0.86 1"/>
+    <material name="pole_mat" rgba="0.95 0.45 0.15 1"/>
+  </asset>
+  <worldbody>
+    <light pos="0 -3 4" dir="0 0.6 -0.8" diffuse="0.9 0.9 0.9"/>
+    <geom name="floor" type="plane" size="20 20 0.1" material="floor_mat"/>
+    <body name="rail_link" pos="0 0 1.0">
+      <geom name="rail_geom" type="box" size="3.2 0.025 0.025" material="rail_mat" contype="0" conaffinity="0"/>
+      <body name="cart_link" pos="0 0 0">
+        <joint name="cart_slider" type="slide" axis="1 0 0" limited="true" range="-3.0 3.0" damping="0.1"/>
+        <inertial pos="0 0 0" mass="1.0" diaginertia="0.006933 0.012933 0.015600"/>
+        <geom name="cart_geom" type="box" size="0.18 0.12 0.08" material="cart_mat"/>
+        <body name="pole_link" pos="0 0 0.08">
+          <joint name="pole_hinge" type="hinge" axis="0 1 0" limited="true" range="-3.14159 3.14159" damping="0.01"/>
+          <inertial pos="0 0 0.40" mass="0.2" diaginertia="0.010698 0.010698 0.000063"/>
+          <geom name="pole_geom" type="cylinder" fromto="0 0 0 0 0 0.80" size="0.025" material="pole_mat"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="cart_slider_act" joint="cart_slider" ctrlrange="-50.0 50.0"/>
+    <motor name="pole_hinge_act" joint="pole_hinge" ctrlrange="-20.0 20.0"/>
+  </actuator>
+</mujoco>
