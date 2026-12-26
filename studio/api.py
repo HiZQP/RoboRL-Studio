@@ -318,6 +318,7 @@ def sync_code_workspace(show_core: bool | None = None) -> dict[str, Any]:
                 f"{r_posix}/cli.py": True,
                 f"{r_posix}/course_manager.py": True,
                 f"{r_posix}/onboarding.py": True,
+                f"{r_posix}/robot_visual_config.py": True,
                 f"{r_posix}/active_robot.py": True,
                 "**/research/core/**": True,
                 "**/research/tasks/**": True,
@@ -325,6 +326,7 @@ def sync_code_workspace(show_core: bool | None = None) -> dict[str, Any]:
                 "**/research/cli.py": True,
                 "**/research/course_manager.py": True,
                 "**/research/onboarding.py": True,
+                "**/research/robot_visual_config.py": True,
                 "**/research/active_robot.py": True,
             }
 
@@ -879,6 +881,25 @@ def _run_course_cli(args: list[str], timeout: float = 45.0) -> dict[str, Any]:
     return data
 
 
+def _run_robot_config_cli(args: list[str], timeout: float = 45.0) -> dict[str, Any]:
+    rc, out, err = _run_research_cli(["robot-config", *args], timeout=timeout)
+    if rc != 0:
+        try:
+            parsed = extract_json_payload(out)
+            if isinstance(parsed, dict) and parsed.get("error"):
+                raise ValueError(str(parsed["error"]))
+        except ValueError as inner:
+            if "Could not extract JSON" not in str(inner) and "Empty stdout" not in str(inner):
+                raise
+        raise ValueError((err or out or f"robot-config command failed (rc={rc})").strip()[-1200:])
+    data = extract_json_payload(out)
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected non-object JSON from cli.py robot-config")
+    if data.get("ok") is False and data.get("error"):
+        raise ValueError(str(data["error"]))
+    return data
+
+
 def _resolve_research_file(rel_path: str, *, allow_new: bool = False) -> tuple[Path, str]:
     """Strictly resolve a text file inside RESEARCH_DIR, rejecting traversal, hidden/git paths, and symlinks."""
     raw = (rel_path or "").strip()
@@ -1072,7 +1093,7 @@ def list_research_tree() -> dict[str, Any]:
 
 _READONLY_CORE_PREFIXES: tuple[str, ...] = ("core/", "tasks/", "eval/")
 _READONLY_CORE_FILES: frozenset[str] = frozenset(
-    {"cli.py", "course_manager.py", "onboarding.py", "active_robot.py"}
+    {"cli.py", "course_manager.py", "onboarding.py", "robot_visual_config.py", "active_robot.py"}
 )
 
 
@@ -2382,6 +2403,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                     return self._send_error_json("Active robot info unavailable (research/cli.py robot-info failed)", 503)
                 return self._send_json({"robot": info})
 
+            if path == "/api/robot/visual_config":
+                robot_arg = (qs.get("robot") or [""])[0].strip()
+                args = ["read", "--json"]
+                if robot_arg:
+                    args.extend(["--robot", safe_id(robot_arg, "robot")])
+                return self._send_json(_run_robot_config_cli(args, timeout=45.0))
+
             if path == "/api/git":
                 refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
                 return self._send_json(fetch_git_status(refresh=refresh))
@@ -2492,6 +2520,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return self._handle_create_course(body)
             if path == "/api/courses/delete":
                 return self._handle_delete_course(body)
+            if path == "/api/robot/visual_config":
+                return self._handle_save_robot_visual_config(body)
             if path == "/api/source/save":
                 try:
                     res = save_research_source(str(body.get("path") or ""), body.get("content"))
@@ -2518,6 +2548,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return self._handle_sweep(body)
             if path == "/api/models/star":
                 return self._handle_star_model(body)
+            if path == "/api/models/rename":
+                return self._handle_rename_model(body)
             if path == "/api/models/delete":
                 return self._handle_delete_model(
                     str(body.get("run_id") or ""),
@@ -3233,14 +3265,13 @@ class StudioHandler(BaseHTTPRequestHandler):
             return self._send_error_json(f"未找到模型 {rid}/{cname}", 404)
 
         # Clean up cached export / sim2sim folders specific to this checkpoint
-        exports_root = EXPORTS_DIR.resolve()
         stem = Path(cname).stem
         cache_dirs = [_sim2sim_cache_dir(rid, stem)] + [
             _export_cache_dir(rid, stem, fmt) for fmt in ("bundle", "onnx", "torchscript")
         ]
         for cdir in cache_dirs:
             try:
-                if cdir.is_dir() and not cdir.is_symlink() and exports_root in cdir.resolve().parents:
+                if cdir.is_dir() and not cdir.is_symlink() and runs_root in cdir.resolve().parents:
                     shutil.rmtree(cdir, ignore_errors=True)
             except OSError:
                 pass
@@ -3250,6 +3281,97 @@ class StudioHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "deleted": {"run_id": rid, "ckpt_name": cname},
                 "removed_files": removed_files,
+            }
+        )
+
+    def _handle_rename_model(self, body: dict[str, Any]) -> None:
+        rid = safe_id(str(body.get("run_id") or "").strip(), "run_id")
+        old_name = safe_id(str(body.get("ckpt_name") or body.get("old_name") or "").strip(), "ckpt_name")
+        raw_new = str(body.get("new_name") or body.get("new_ckpt_name") or "").strip()
+        if not raw_new:
+            raise ValueError("新模型名称不能为空")
+        if not raw_new.lower().endswith(".pt"):
+            raw_new = f"{raw_new}.pt"
+        new_name = safe_id(raw_new, "new_name")
+        if not old_name.endswith(".pt") or not new_name.endswith(".pt"):
+            raise ValueError("模型名称必须为 .pt 文件名（支持字母、数字、下划线、短横线与点）")
+
+        run = self.server.store.get_run(rid)
+        if run is not None and run.get("phase") in ("running", "paused", "queued"):
+            return self._send_error_json(
+                f"运行 {rid} 当前处于 {run.get('phase')} 状态，请先停止或取消后再重命名模型。", 400
+            )
+
+        if old_name == new_name:
+            model = self.server.store.rename_model(rid, old_name, new_name)
+            return self._send_json({"ok": True, "model": model, "old_ckpt_name": old_name, "new_ckpt_name": new_name})
+
+        runs_root = RUNS_DIR.resolve()
+        src_ckpt = resolve_checkpoint(rid, old_name)
+        if src_ckpt is None or not src_ckpt.is_file():
+            return self._send_error_json(f"未找到模型权重文件 {rid}/{old_name}", 404)
+        dst_ckpt = safe_child(src_ckpt.parent, new_name)
+        if dst_ckpt.exists():
+            raise ValueError(f"目标文件 {new_name} 已存在，请换一个名称")
+        if runs_root not in src_ckpt.resolve().parents or runs_root not in dst_ckpt.resolve().parents:
+            raise ValueError("非法模型路径")
+
+        # Update DB first (verifies no duplicate row), then rename disk file cleanly (rollback DB on OSError)
+        model = self.server.store.rename_model(rid, old_name, new_name)
+        try:
+            src_ckpt.rename(dst_ckpt)
+        except OSError as exc:
+            try:
+                self.server.store.rename_model(rid, new_name, old_name)
+            except Exception:
+                pass
+            raise ValueError(f"重命名磁盘文件失败：{exc}") from None
+
+        # Migrate per-checkpoint export & sim2sim cache folders so cached videos & bundles keep working immediately
+        old_stem = Path(old_name).stem
+        new_stem = Path(new_name).stem
+        pairs: list[tuple[Path, Path]] = [
+            (_sim2sim_cache_dir(rid, old_stem), _sim2sim_cache_dir(rid, new_stem))
+        ] + [
+            (_export_cache_dir(rid, old_stem, fmt), _export_cache_dir(rid, new_stem, fmt))
+            for fmt in ("bundle", "onnx", "torchscript")
+        ]
+        for old_dir, new_dir in pairs:
+            try:
+                if (
+                    old_dir.is_dir()
+                    and not old_dir.is_symlink()
+                    and not new_dir.exists()
+                    and runs_root in old_dir.resolve().parents
+                ):
+                    old_dir.rename(new_dir)
+                    meta_p = new_dir / "cache_meta.json"
+                    if meta_p.is_file():
+                        raw_meta = meta_p.read_text(encoding="utf-8", errors="replace")
+                        updated_meta = raw_meta.replace(
+                            f"/exports/{old_dir.name}/", f"/exports/{new_dir.name}/"
+                        )
+                        try:
+                            meta_obj = json.loads(updated_meta)
+                            if isinstance(meta_obj, dict):
+                                if meta_obj.get("ckpt_name") == old_name:
+                                    meta_obj["ckpt_name"] = new_name
+                                if isinstance(meta_obj.get("dir_name"), str) and meta_obj["dir_name"] == old_dir.name:
+                                    meta_obj["dir_name"] = new_dir.name
+                                write_json_atomic(meta_p, meta_obj)
+                            else:
+                                meta_p.write_text(updated_meta, encoding="utf-8")
+                        except ValueError:
+                            meta_p.write_text(updated_meta, encoding="utf-8")
+            except OSError:
+                pass
+
+        return self._send_json(
+            {
+                "ok": True,
+                "model": model,
+                "old_ckpt_name": old_name,
+                "new_ckpt_name": new_name,
             }
         )
 
@@ -3454,6 +3576,42 @@ class StudioHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
         return self._send_json(res)
+
+    def _handle_save_robot_visual_config(self, body: dict[str, Any]) -> None:
+        if not isinstance(body, dict):
+            raise ValueError("Invalid JSON object")
+        section = str(body.get("section") or "").strip().lower()
+        if section not in ("spec", "sensors", "observations", "control", "dr"):
+            raise ValueError(f"不支持的配置分区：{section!r}")
+        data = body.get("data")
+        if not isinstance(data, dict):
+            raise ValueError("缺少 data 配置对象")
+        robot_arg = str(body.get("robot") or "").strip()
+
+        UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_spec = UPLOADS_DIR / f"visual_cfg_{section}_{os.getpid()}_{secrets.token_hex(4)}.json"
+        write_json_atomic(tmp_spec, data)
+        try:
+            cli_args = ["write", "--section", section, "--spec-json", str(tmp_spec), "--json"]
+            if robot_arg:
+                cli_args.extend(["--robot", safe_id(robot_arg, "robot")])
+            res = _run_robot_config_cli(cli_args, timeout=45.0)
+        finally:
+            try:
+                tmp_spec.unlink(missing_ok=True)
+            except OSError:
+                pass
+        _invalidate_robot_caches()
+        try:
+            fetch_experiments(refresh=True)
+        except Exception:
+            pass
+        try:
+            sync_code_workspace()
+        except Exception:
+            pass
+        git = fetch_git_status(refresh=True)
+        return self._send_json({**res, "git": git})
 
 
 def serve(host: str = "0.0.0.0", port: int = 8192) -> None:

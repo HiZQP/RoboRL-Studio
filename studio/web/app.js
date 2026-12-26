@@ -36,13 +36,9 @@
     ovChart: null,
 
     // Code Dev
-    codeMode: "vscode", // "vscode" | "quick"
-    codeSidebarOpen: false,
+    codeMode: "vscode", // "vscode" | "visual"
     codeTopDrawer: null, // null | "git" | "tools"
     codeFile: null, // rel_path
-    codeLoadedFile: null, // rel_path currently loaded in Quick Edit textarea
-    codeOriginal: "",
-    codeDirty: false,
     vscodeLoaded: false,
     vscodeFile: null,
     codeSmokeRunId: null,
@@ -54,6 +50,17 @@
     },
     codeDropOpen: null, // null | "course" | "task" | "custom" | "core"
     codeWorkspaceToggling: false,
+
+    // Visual Configuration (5 fixed robot entry files)
+    vcData: null,
+    vcDraft: null,
+    vcSection: "spec", // "spec" | "sensors" | "observations" | "control" | "dr"
+    vcDirty: new Set(),
+    vcUnit: "rad", // "rad" | "deg"
+    vcLoading: false,
+    vcSaving: false,
+    vcError: "",
+    vcExprEditing: {},
 
     // Course Management
     courses: [],
@@ -662,14 +669,6 @@
   }
 
   // ------------------------------------------------------------------ TAB 2: 代码开发 (code)
-  function firstTreeFile() {
-    const groups = S.tree?.groups || [];
-    for (const g of groups) {
-      if (g.files && g.files.length) return g.files[0].rel_path;
-    }
-    return null;
-  }
-
   function normalizeResearchRel(rawPath) {
     let p = String(rawPath || "").trim();
     if (!p) return "";
@@ -677,28 +676,6 @@
     if (p.startsWith(rdir)) p = p.slice(rdir.length);
     else if (p.startsWith(RESEARCH + "/")) p = p.slice(RESEARCH.length + 1);
     return p.replace(/^\/+/, "");
-  }
-
-  async function loadTree(force = false) {
-    if (!force && S.tree) { renderModuleTree(); return; }
-    try {
-      S.tree = await api("/api/tree");
-      if (S.tree.git) { S.git = S.tree.git; S.gitAt = Date.now(); }
-      renderModuleTree();
-      renderGitPanels();
-      if (S.codeMode === "quick" && !S.codeFile) {
-        const firstSpec = firstTreeFile();
-        if (firstSpec) openSourceFile(firstSpec);
-      }
-    } catch (e) {
-      if ($("codeModuleTree")) $("codeModuleTree").innerHTML = `<p class="warnBox">加载文件树失败：${esc(e.message)}</p>`;
-    }
-  }
-
-  function setCodeSidebar(open) {
-    S.codeSidebarOpen = !!open;
-    if ($("codeSidebar")) $("codeSidebar").hidden = !S.codeSidebarOpen;
-    if ($("codeSidebarToggle")) $("codeSidebarToggle").classList.toggle("activeToggle", S.codeSidebarOpen);
   }
 
   function setCodeTopDrawer(name) {
@@ -904,7 +881,7 @@
     $("cmSubmitLaunch").disabled = true;
     try {
       const res = await api("/api/courses/create", { method: "POST", body: payload });
-      await Promise.all([loadCourses(true), loadExperiments(true), loadTree(true), loadGit(true)]);
+      await Promise.all([loadCourses(true), loadExperiments(true), loadGit(true)]);
       closeCourseModal();
       notice(`已创建课程：${res.title || res.id} (${res.rel_path || `experiments/${res.id}.py`})`);
       if (afterAction === "launch") {
@@ -935,10 +912,8 @@
       const wasEditing = S.codeFile === (c.rel_path || `experiments/${courseId}.py`);
       if (wasEditing) {
         S.codeFile = null;
-        S.codeLoadedFile = null;
-        S.codeDirty = false;
       }
-      await Promise.all([loadCourses(true), loadExperiments(true), loadTree(true), loadGit(true)]);
+      await Promise.all([loadCourses(true), loadExperiments(true), loadGit(true)]);
       if (S.entry === courseId && S.exps.length) selectEntry(S.exps[0].id);
       notice(`已删除课程：${courseId}`);
     } catch (e) {
@@ -946,185 +921,162 @@
     }
   }
 
-  function renderModuleTree() {
-    const tree = S.tree;
-    if (!tree || !tree.groups || !$("codeModuleTree")) return;
-    $("codeModuleTree").innerHTML = tree.groups.map((g, idx) => {
-      const openAttr = g.collapsed === true ? "" : (g.collapsed === false || idx < 3 ? "open" : "");
-      const files = [...(g.files || [])].sort((a, b) => (a.name === "__init__.py" ? 1 : 0) - (b.name === "__init__.py" ? 1 : 0));
-      return `
-      <details class="expGroup" data-group-id="${esc(g.id)}" ${openAttr}>
-        <summary title="${esc(g.label)}"><span class="expGrpLbl">${esc(g.label)}</span><small>${files.length}</small>${g.id === "experiments" ? '<button type="button" class="expAddBtn" data-tree-new-course="1" title="新建课程">＋</button>' : ""}</summary>
-        <div class="expFiles">
-          ${files.length ? files.map((f) => {
-            const label = g.id === "other_robots" && f.rel_path.startsWith("robots/")
-              ? f.rel_path.replace(/^robots\//, "")
-              : f.name;
-            return `<button type="button" class="expFileBtn ${f.rel_path === S.codeFile ? "active" : ""} ${f.name === "__init__.py" ? "dimFile" : ""}" data-rel="${esc(f.rel_path)}" title="${esc(f.rel_path)}">
-              <span class="mono">${esc(label)}</span>
-              ${f.modified ? '<span class="modDot" title="工作区已修改">●</span>' : ""}
-            </button>`;
-          }).join("") : '<small class="muted" style="padding:4px 22px">（空）</small>'}
-        </div>
-      </details>`;
-    }).join("");
-
-    $("codeModuleTree").querySelectorAll("[data-tree-new-course]").forEach((b) => {
-      b.onclick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openCourseModal({ mode: "flat_standard" });
-      };
-    });
-
-    $("codeModuleTree").querySelectorAll("[data-rel]").forEach((b) => {
-      b.onclick = () => {
-        const rel = b.dataset.rel;
-        if (S.codeMode === "vscode") {
-          openFileInVsCode(rel);
-        } else {
-          openSourceFile(rel);
-        }
-      };
-    });
-  }
-
-  function detectFileLang(relPath) {
-    const p = String(relPath || "").toLowerCase();
-    if (p.endsWith(".py")) return "Python";
-    if (p.endsWith(".yaml") || p.endsWith(".yml")) return "YAML";
-    if (p.endsWith(".json")) return "JSON";
-    if (p.endsWith(".md")) return "Markdown";
-    if (p.endsWith(".xml") || p.endsWith(".urdf")) return "XML / URDF";
-    if (p.endsWith(".usda")) return "USD";
-    return "Text";
-  }
-
-  function updateQuickEditorMeta() {
-    const ta = $("quickEditorArea");
-    const lnEl = $("quickLineNums");
-    if (!ta) return;
-    const val = ta.value || "";
-    const lineCount = val ? val.split("\n").length : 1;
-    if (lnEl && lnEl.dataset.lines !== String(lineCount)) {
-      lnEl.dataset.lines = String(lineCount);
-      const nums = new Array(lineCount);
-      for (let i = 0; i < lineCount; i++) nums[i] = String(i + 1);
-      lnEl.textContent = nums.join("\n");
-    }
-    if (lnEl) lnEl.scrollTop = ta.scrollTop;
-    if ($("quickLineCount")) $("quickLineCount").textContent = `${lineCount} 行`;
-    if ($("quickLangBadge")) $("quickLangBadge").textContent = detectFileLang(S.codeFile);
-    updateQuickCursorPos();
-  }
-
-  function updateQuickCursorPos() {
-    const ta = $("quickEditorArea");
-    const el = $("quickCursorPos");
-    if (!ta || !el) return;
-    const pos = ta.selectionStart || 0;
-    const before = (ta.value || "").slice(0, pos);
-    const lastNl = before.lastIndexOf("\n");
-    const ln = before.split("\n").length;
-    const col = pos - lastNl;
-    el.textContent = `Ln ${ln}, Col ${col}`;
-  }
-
-  function syncQuickDirtyUi() {
-    if ($("codeDirtyBadge")) $("codeDirtyBadge").hidden = !S.codeDirty;
-    if ($("quickSaveBtn")) $("quickSaveBtn").disabled = !S.codeDirty;
-    if ($("quickReloadBtn")) $("quickReloadBtn").hidden = S.codeMode === "vscode" || !S.codeDirty;
-  }
-
-  async function openSourceFile(relPath) {
-    if (S.codeDirty && S.codeFile && S.codeFile !== relPath) {
-      if (!window.confirm(`当前文件 ${S.codeFile} 有未保存修改，确定放弃并切换吗？`)) return;
-    }
-    const prevFile = S.codeFile;
-    const seq = (S._openFileSeq = (S._openFileSeq || 0) + 1);
-    S.codeFile = relPath;
-    $("codeActiveFile").textContent = relPath;
-    $("codeActiveFile").title = relPath;
-    renderModuleTree();
-    const msg = $("quickSaveMsg");
-    msg.hidden = true;
-    try {
-      const data = await api(`/api/source?path=${encodeURIComponent(relPath)}`);
-      if (seq !== S._openFileSeq) return;
-      S.codeFile = data.rel_path;
-      S.codeLoadedFile = data.rel_path;
-      S.codeOriginal = data.text;
-      S.codeDirty = false;
-      $("quickEditorArea").value = data.text;
-      $("codeActiveFile").textContent = data.rel_path + (data.truncated ? "（只读）" : "");
-      $("codeActiveFile").title = data.rel_path;
-      $("quickEditorArea").readOnly = !!data.truncated;
-      syncQuickDirtyUi();
-      updateQuickEditorMeta();
-      renderModuleTree();
-      if (S.tab === "code") {
-        try { history.replaceState(null, "", buildTabHash("code")); } catch (_e) { /* ignore */ }
-      }
-    } catch (e) {
-      if (seq !== S._openFileSeq) return;
-      S.codeFile = prevFile;
-      if (prevFile) {
-        $("codeActiveFile").textContent = prevFile;
-        $("codeActiveFile").title = prevFile;
-      }
-      renderModuleTree();
-      msg.hidden = false;
-      msg.className = "saveBanner err";
-      msg.textContent = "读取文件失败：" + e.message;
-    }
-  }
-
-  async function saveQuickSource() {
-    if (!S.codeFile) return;
-    const content = $("quickEditorArea").value;
-    const btn = $("quickSaveBtn");
-    const msg = $("quickSaveMsg");
-    btn.disabled = true;
-    msg.hidden = false;
-    msg.className = "saveBanner";
-    msg.textContent = "正在校验语法并原子保存…";
-    try {
-      const res = await api("/api/source/save", {
-        method: "POST",
-        body: { path: S.codeFile, content },
-      });
-      S.codeOriginal = content;
-      S.codeDirty = false;
-      syncQuickDirtyUi();
-      msg.className = "saveBanner ok";
-      msg.textContent = `✓ 已保存 ${res.path}（${fmtBytes(res.bytes)}）`;
-      if (res.git) { S.git = res.git; S.gitAt = Date.now(); }
-      loadTree(true);
-      loadExperiments(true);
-      renderGitPanels();
-      renderTopbar();
-    } catch (e) {
-      btn.disabled = false;
-      msg.className = "saveBanner err";
-      msg.textContent = `✗ 保存被拒绝：${e.message}`;
-    }
-  }
-
   function syncCodeModeDom() {
     const isVs = S.codeMode === "vscode";
-    $("modeQuickBtn").classList.toggle("primary", !isVs);
+    const isVis = S.codeMode === "visual";
     $("modeVscodeBtn").classList.toggle("primary", isVs);
+    if ($("modeVisualBtn")) $("modeVisualBtn").classList.toggle("primary", isVis);
+    $("code").classList.toggle("codeVisualMode", isVis);
     if ($("codeQuickJump")) $("codeQuickJump").hidden = !isVs;
-    $("quickEditorPane").hidden = isVs;
-    $("codeSidebarToggle").hidden = isVs;
-    $("codeActiveFile").hidden = isVs;
-    $("quickSaveBtn").hidden = isVs;
-    $("quickReloadBtn").hidden = isVs || !S.codeDirty;
-    $("codeDirtyBadge").hidden = isVs || !S.codeDirty;
     if ($("ideNewTab")) $("ideNewTab").hidden = !isVs;
     $("vscodeWrap").hidden = !isVs;
+    if ($("visualConfigPane")) $("visualConfigPane").hidden = !isVis;
     if (!isVs) closeCodeDropMenus();
-    setCodeSidebar(!isVs);
+  }
+
+  function makeCrispIBeamPng(scale, coreColor, haloColor) {
+    // Exact Windows native beam_r.cur proportions (~7-9 x 16 CSS px, hotspot 4,8)
+    const W = Math.round(9 * scale);
+    const H = Math.round(16 * scale);
+    const t = scale >= 1.75 ? 2 : 1;                 // razor-sharp 1px stem (2px at >=1.75x)
+    const halo = scale >= 1.75 ? 2 : 1;              // crisp binary 1 CSS px outline
+    const cx = Math.floor((W - t) / 2);
+    const arm = Math.max(2, Math.round(2.1 * scale));
+    const yTop = halo;
+    const yBot = H - 1 - halo;
+    const step = Math.max(1, Math.round(0.75 * scale));
+
+    const core = new Uint8Array(W * H);
+    const setCore = (x, y) => {
+      if (x >= 0 && x < W && y >= 0 && y < H) core[y * W + x] = 1;
+    };
+
+    // Vertical stem
+    for (let y = yTop + step; y <= yBot - step; y++) {
+      for (let dx = 0; dx < t; dx++) setCore(cx + dx, y);
+    }
+    // Exact Windows beam_r.cur top & bottom split serifs (WBBBWBBBW -> WWWWBWWWW -> WBW)
+    for (let i = 1; i <= arm; i++) {
+      for (let dy = 0; dy < t; dy++) {
+        setCore(cx - i, yTop + dy);
+        setCore(cx + t - 1 + i, yTop + dy);
+        setCore(cx - i, yBot - dy);
+        setCore(cx + t - 1 + i, yBot - dy);
+      }
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Crisp binary contrasting border (no anti-alias blur)
+    ctx.fillStyle = haloColor;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (core[y * W + x]) continue;
+        let near = false;
+        for (let oy = -halo; oy <= halo && !near; oy++) {
+          const ny = y + oy;
+          if (ny < 0 || ny >= H) continue;
+          for (let ox = -halo; ox <= halo; ox++) {
+            if (Math.abs(ox) + Math.abs(oy) > halo + 1) continue;
+            const nx = x + ox;
+            if (nx >= 0 && nx < W && core[ny * W + nx]) { near = true; break; }
+          }
+        }
+        if (near) ctx.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // 2. Razor-sharp core I-beam pixels
+    ctx.fillStyle = coreColor;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (core[y * W + x]) ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    return canvas.toDataURL("image/png");
+  }
+
+  function buildHiDpiCursorRule(coreColor, haloColor) {
+    const curDpr = Math.round((window.devicePixelRatio || 1) * 100) / 100;
+    const scales = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+    if (curDpr > 0 && !scales.includes(curDpr)) scales.push(curDpr);
+    scales.sort((a, b) => a - b);
+    const entries = scales
+      .map((s) => {
+        const url = makeCrispIBeamPng(s, coreColor, haloColor);
+        return url ? `url("${url}") ${s}x` : "";
+      })
+      .filter(Boolean);
+    if (!entries.length) return "text";
+    return `image-set(${entries.join(", ")}) 4 8, text`;
+  }
+
+  function injectVsCodeCursorFix() {
+    try {
+      const doc = $("vscodeFrame")?.contentDocument;
+      if (!doc || !doc.head) return;
+      const wb = doc.querySelector(".monaco-workbench");
+      const isDark = Boolean(wb && (wb.classList.contains("vs-dark") || wb.classList.contains("hc-black")));
+      let meta = doc.querySelector('meta[name="color-scheme"]');
+      if (!meta) {
+        meta = doc.createElement("meta");
+        meta.name = "color-scheme";
+        doc.head.appendChild(meta);
+      }
+      meta.content = isDark ? "dark" : "light";
+
+      let style = doc.getElementById("roborl-vscode-cursor-fix");
+      if (!style) {
+        if (!S._crispBeamLight) S._crispBeamLight = buildHiDpiCursorRule("#000000", "#ffffff");
+        if (!S._crispBeamDark) S._crispBeamDark = buildHiDpiCursorRule("#ffffff", "#000000");
+        style = doc.createElement("style");
+        style.id = "roborl-vscode-cursor-fix";
+        style.textContent = `
+          html, body { color-scheme: light; background-color: #ffffff; }
+          .monaco-workbench.vs,
+          .monaco-editor:not(.vs-dark):not(.hc-black) { color-scheme: light !important; }
+          .monaco-workbench.vs-dark,
+          .monaco-workbench.hc-black,
+          .monaco-editor.vs-dark,
+          .monaco-editor.hc-black { color-scheme: dark !important; }
+          .monaco-workbench.vs .monaco-mouse-cursor-text,
+          .monaco-editor:not(.vs-dark):not(.hc-black) .monaco-mouse-cursor-text,
+          .monaco-editor:not(.vs-dark):not(.hc-black) .view-lines,
+          .monaco-editor:not(.vs-dark):not(.hc-black) .lines-content,
+          .monaco-editor:not(.vs-dark):not(.hc-black) textarea.inputarea {
+            cursor: ${S._crispBeamLight} !important;
+          }
+          .monaco-workbench.vs-dark .monaco-mouse-cursor-text,
+          .monaco-workbench.hc-black .monaco-mouse-cursor-text,
+          .monaco-editor.vs-dark .monaco-mouse-cursor-text,
+          .monaco-editor.hc-black .monaco-mouse-cursor-text,
+          .monaco-editor.vs-dark .view-lines,
+          .monaco-editor.hc-black .view-lines,
+          .monaco-editor.vs-dark .lines-content,
+          .monaco-editor.hc-black .lines-content,
+          .monaco-editor.vs-dark textarea.inputarea,
+          .monaco-editor.hc-black textarea.inputarea {
+            cursor: ${S._crispBeamDark} !important;
+          }
+          .monaco-editor .detected-link,
+          .monaco-editor .detected-link-active {
+            cursor: pointer !important;
+          }
+        `;
+        doc.head.appendChild(style);
+      }
+      doc.documentElement.style.colorScheme = isDark ? "dark" : "light";
+      doc.documentElement.style.backgroundColor = isDark ? "#1e1e1e" : "#ffffff";
+      if (doc.body) {
+        doc.body.style.colorScheme = isDark ? "dark" : "light";
+        doc.body.style.backgroundColor = isDark ? "#1e1e1e" : "#ffffff";
+      }
+    } catch (_e) { /* cross-origin or not ready yet */ }
   }
 
   function syncCodeWorkspaceLayout() {
@@ -1135,6 +1087,7 @@
       sec.style.setProperty("--code-top-offset", `${top}px`);
     }
     if (S.codeMode === "vscode" && S.vscodeLoaded) {
+      injectVsCodeCursorFix();
       const fire = () => {
         try { $("vscodeFrame")?.contentWindow?.dispatchEvent(new Event("resize")); } catch (_e) { /* ignore */ }
       };
@@ -1143,29 +1096,22 @@
     }
   }
 
-  function setCodeMode(mode, opts = {}) {
-    const isVs = mode === "vscode";
-    if (isVs && S.codeMode !== "vscode" && S.codeDirty) {
-      if (!window.confirm(`当前文件 ${S.codeFile} 有未保存修改，切换到 VS Code 将读取磁盘旧版本，确定继续吗？`)) return;
-    }
-    S.codeMode = isVs ? "vscode" : "quick";
+  function setCodeMode(mode) {
+    const next = mode === "visual" ? "visual" : "vscode";
+    S.codeMode = next;
     syncCodeModeDom();
     syncCodeWorkspaceLayout();
-    if (isVs) {
+    if (next === "vscode") {
       if (S.codeFile && S.vscodeFile !== S.codeFile) {
         openFileInVsCode(S.codeFile, { silent: true });
       } else {
         ensureVsCodeLoaded();
       }
-    } else if (!opts.skipReload) {
-      if (S.codeFile && S.codeLoadedFile !== S.codeFile) {
-        openSourceFile(S.codeFile);
-      } else if (!S.codeFile) {
-        const firstSpec = firstTreeFile();
-        if (firstSpec) openSourceFile(firstSpec);
-        else loadTree(false);
+    } else {
+      if (!S.vcData || (S.robot?.name && S.vcData.robot !== S.robot.name)) {
+        loadVisualConfig(false);
       } else {
-        updateQuickEditorMeta();
+        renderVisualConfig();
       }
     }
   }
@@ -1551,8 +1497,7 @@
       try { history.replaceState(null, "", buildTabHash("code")); } catch (_e) { /* ignore */ }
     }
     if (S.state?.services?.code_server?.up === false) {
-      setCodeMode("quick", { skipReload: true });
-      await openSourceFile(rel);
+      fail("内嵌 VS Code 服务当前未启动，请稍后重试。");
       return false;
     }
     try {
@@ -1571,12 +1516,10 @@
         }
         return true;
       }
-    } catch (_e) {
+    } catch (e) {
       if (needFresh) ensureVsCodeLoaded();
+      if (!opts.silent) fail(`在 VS Code 中打开 ${rel} 失败：${e.message}`);
     }
-    // Seamless fallback to Quick Edit when VS Code IPC is unavailable
-    setCodeMode("quick", { skipReload: true });
-    await openSourceFile(rel);
     return false;
   }
 
@@ -1586,23 +1529,17 @@
       show("code");
       return;
     }
-    if (S.codeMode === "quick" && S.codeDirty && S.codeFile && S.codeFile !== rel) {
-      if (!window.confirm(`当前文件 ${S.codeFile} 有未保存修改，确定放弃并切换吗？`)) return;
-      S.codeDirty = false;
-    }
     S.codeFile = rel;
-    if (S.codeMode === "quick") {
-      show("code");
-      await openSourceFile(rel);
-    } else {
-      show("code", { deferVsCodeLoad: !S.vscodeLoaded });
-      await openFileInVsCode(rel, opts);
+    if (S.codeMode !== "vscode") {
+      S.codeMode = "vscode";
+      syncCodeModeDom();
     }
+    show("code", { deferVsCodeLoad: !S.vscodeLoaded });
+    await openFileInVsCode(rel, opts);
   }
 
   function enterCodeTab(opts = {}) {
     syncCodeWorkspaceLayout();
-    loadTree(false);
     loadGit(false);
     loadCourses(false);
     loadCodeWorkspace();
@@ -1615,14 +1552,1253 @@
       if (!opts.deferVsCodeLoad) ensureVsCodeLoaded();
       requestAnimationFrame(syncCodeWorkspaceLayout);
     } else {
-      if (S.codeFile && S.codeLoadedFile !== S.codeFile) openSourceFile(S.codeFile);
-      else if (!S.codeFile && S.tree) {
-        const firstSpec = firstTreeFile();
-        if (firstSpec) openSourceFile(firstSpec);
+      if (!S.vcData || (S.robot?.name && S.vcData.robot !== S.robot.name)) {
+        loadVisualConfig(false);
       } else {
-        updateQuickEditorMeta();
+        renderVisualConfig();
       }
     }
+  }
+
+  // ------------------------------------------------------------------ Visual Configuration (5 Fixed Robot Entry Files)
+  const RAD2DEG = 180 / Math.PI;
+  const DEG2RAD = Math.PI / 180;
+  const VC_SECTIONS = ["spec", "sensors", "observations", "control", "dr"];
+  const VC_SECTION_LABELS = {
+    spec: "构型与关节",
+    sensors: "传感器",
+    observations: "观测",
+    control: "控制器",
+    dr: "域随机化",
+  };
+
+  function vcClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function vcFmtAngle(radVal) {
+    const n = Number(radVal);
+    if (!Number.isFinite(n)) return "0";
+    const v = S.vcUnit === "deg" ? n * RAD2DEG : n;
+    return String(Number(v.toFixed(S.vcUnit === "deg" ? 2 : 4)));
+  }
+
+  function vcParseAngle(raw, fallbackRad = 0) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallbackRad;
+    return S.vcUnit === "deg" ? n * DEG2RAD : n;
+  }
+
+  function vcFmtScalarOrList(v) {
+    if (Array.isArray(v)) return v.map((x) => String(Number(Number(x).toFixed(4)))).join(", ");
+    const n = Number(v);
+    return Number.isFinite(n) ? String(Number(n.toFixed(4))) : "0";
+  }
+
+  function vcParseScalarOrList(raw, fallback = 0) {
+    const s = String(raw ?? "").trim();
+    if (!s) return fallback;
+    if (s.includes(",")) {
+      const arr = s.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x));
+      return arr.length ? arr : fallback;
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function vcSetStatus(msg, kind = "") {
+    const el = $("vcStatusMsg");
+    if (!el) return;
+    if (!msg) {
+      el.hidden = true;
+      el.textContent = "";
+      return;
+    }
+    el.hidden = false;
+    el.className = "saveBanner" + (kind ? ` ${kind}` : "");
+    el.textContent = msg;
+  }
+
+  function vcSyncHeader() {
+    const sec = S.vcSection;
+    const isDirty = S.vcDirty.has(sec);
+    const tabs = $("vcTabs");
+    if (tabs) {
+      tabs.querySelectorAll("[data-vc-sec]").forEach((btn) => {
+        const s = btn.dataset.vcSec;
+        btn.classList.toggle("active", s === sec);
+        const dot = S.vcDirty.has(s) ? ' <span class="vcTabDot" title="有未保存修改"></span>' : "";
+        btn.innerHTML = `${esc(VC_SECTION_LABELS[s] || s)}${dot}`;
+      });
+    }
+    if ($("vcUnitWrap")) {
+      $("vcUnitWrap").hidden = sec !== "spec";
+      $("vcUnitWrap").querySelectorAll("[data-vc-unit]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.vcUnit === S.vcUnit);
+      });
+    }
+    if ($("vcDirtyBadge")) $("vcDirtyBadge").hidden = !isDirty;
+    if ($("vcSaveBtn")) {
+      $("vcSaveBtn").disabled = !isDirty || S.vcSaving || S.vcLoading || !S.vcDraft;
+      $("vcSaveBtn").textContent = S.vcSaving ? "保存并校验中…" : "保存修改";
+    }
+  }
+
+  function vcMarkDirty(sec = S.vcSection) {
+    S.vcDirty.add(sec);
+    vcSetStatus("");
+    vcSyncHeader();
+  }
+
+  async function loadVisualConfig(force = false) {
+    if (S.vcLoading) return;
+    if (!force && S.vcDirty.size > 0) {
+      renderVisualConfig();
+      return;
+    }
+    if (force && S.vcDirty.size > 0) {
+      if (!window.confirm("可视化配置中有未保存修改，从磁盘重载将丢弃当前草稿，确定继续吗？")) return;
+    }
+    S.vcLoading = true;
+    S.vcError = "";
+    vcSetStatus("");
+    vcSyncHeader();
+    if ($("vcBody")) $("vcBody").innerHTML = '<article class="vcCard"><p class="muted m0">正在读取机器人配置并实时解析观测维度…</p></article>';
+    try {
+      const res = await api("/api/robot/visual_config");
+      S.vcData = res;
+      S.vcDraft = vcClone(res);
+      S.vcDirty.clear();
+      S.vcExprEditing = {};
+      S.vcError = "";
+      if (force) notice(`已重载机器人可视化配置：${res.robot}`);
+    } catch (e) {
+      S.vcError = e.message || String(e);
+    } finally {
+      S.vcLoading = false;
+      renderVisualConfig();
+    }
+  }
+
+  async function saveVisualConfigSection(sec = S.vcSection) {
+    if (!S.vcDraft || !S.vcDraft[sec] || S.vcSaving) return;
+    // Client-side fast check for spec joint limits
+    if (sec === "spec") {
+      for (const g of S.vcDraft.spec.joint_groups || []) {
+        for (const j of g.joints || []) {
+          if (Number(j.limit_lo) > Number(j.limit_hi)) {
+            vcSetStatus(`✗ 关节 ${j.name} 下限不能大于上限，请先修正标红项`, "err");
+            return;
+          }
+        }
+      }
+    }
+    S.vcSaving = true;
+    vcSyncHeader();
+    vcSetStatus(`正在生成 ${S.vcDraft[sec].file || sec + ".py"} 并执行编译与加载校验…`);
+    try {
+      const res = await api("/api/robot/visual_config", {
+        method: "POST",
+        body: { section: sec, data: S.vcDraft[sec] },
+      });
+      if (res.config) {
+        S.vcData = res.config;
+        // Preserve any unsaved drafts on OTHER sections while refreshing saved section & shared metadata
+        const prevDraft = S.vcDraft;
+        const fresh = vcClone(res.config);
+        for (const other of VC_SECTIONS) {
+          if (other !== sec && S.vcDirty.has(other) && prevDraft?.[other]) {
+            fresh[other] = prevDraft[other];
+          }
+        }
+        S.vcDraft = fresh;
+      }
+      S.vcDirty.delete(sec);
+      S.vcExprEditing = {};
+      if (res.git) {
+        S.git = res.git;
+        S.gitAt = Date.now();
+        renderGitPanels();
+        renderTopbar();
+      }
+      vcSetStatus(`✓ 已写入 ${res.saved_file || sec + ".py"} 并通过语法与实时加载校验`, "ok");
+      notice(`已保存可视化配置到 ${res.saved_file || sec + ".py"}`);
+      loadExperiments(true);
+    } catch (e) {
+      vcSetStatus(`✗ 保存失败（原文件已保持不变）：${e.message}`, "err");
+    } finally {
+      S.vcSaving = false;
+      renderVisualConfig();
+    }
+  }
+
+  function renderVisualConfig() {
+    vcSyncHeader();
+    const body = $("vcBody");
+    if (!body) return;
+    if (S.vcLoading) {
+      body.innerHTML = '<article class="vcCard"><p class="muted m0">正在读取机器人配置…</p></article>';
+      return;
+    }
+    if (S.vcError && !S.vcDraft) {
+      body.innerHTML = `<article class="vcCard"><p class="warnBox m0">读取可视化配置失败：${esc(S.vcError)}</p><div class="actions"><button type="button" class="btnSm primary" id="vcRetryBtn">重试</button></div></article>`;
+      if ($("vcRetryBtn")) $("vcRetryBtn").onclick = () => loadVisualConfig(true);
+      return;
+    }
+    if (!S.vcDraft) {
+      body.innerHTML = '<article class="vcCard"><p class="muted m0">尚未激活机器人，请先完成 4 步导入向导。</p></article>';
+      return;
+    }
+    if (S.vcSection === "spec") renderVcSpec(body);
+    else if (S.vcSection === "sensors") renderVcSensors(body);
+    else if (S.vcSection === "observations") renderVcObservations(body);
+    else if (S.vcSection === "control") renderVcControl(body);
+    else if (S.vcSection === "dr") renderVcDr(body);
+  }
+
+  // ---- Panel 1: spec.py (构型与关节)
+  function vcJointStatus(j) {
+    const lo = Number(j.limit_lo), hi = Number(j.limit_hi), def = Number(j.default_pos);
+    const badRange = lo > hi;
+    const outDef = def < lo - 1e-5 || def > hi + 1e-5;
+    return { badRange, outDef, bad: badRange || outDef };
+  }
+
+  function renderVcSpec(body) {
+    const sp = S.vcDraft.spec;
+    const hz = (1.0 / Math.max(Number(sp.sim_dt || 0.002) * Math.max(1, Number(sp.decimation || 1)), 1e-6)).toFixed(1);
+    const uLbl = S.vcUnit === "deg" ? "deg" : "rad";
+    const totalJoints = (sp.joint_groups || []).reduce((acc, g) => acc + (g.joints || []).length, 0);
+
+    const jointRowsHtml = [];
+    (sp.joint_groups || []).forEach((g, gi) => {
+      jointRowsHtml.push(`<tr class="vcGroupRow"><td colspan="9">关节组 <span class="mono">${esc(g.name)}</span> · ${(g.joints || []).length} 个关节</td></tr>`);
+      (g.joints || []).forEach((j, ji) => {
+        const st = vcJointStatus(j);
+        jointRowsHtml.push(`<tr data-jrow="${gi}:${ji}">
+          <td class="mono" title="${esc(j.name)}"><b>${esc(j.name)}</b></td>
+          <td><input type="number" step="any" class="vcInput" data-jf="offset" data-gi="${gi}" data-ji="${ji}" value="${esc(vcFmtAngle(j.offset))}"></td>
+          <td><input type="number" step="any" class="vcInput ${st.badRange ? "vcInvalid" : ""}" data-jf="limit_lo" data-gi="${gi}" data-ji="${ji}" value="${esc(vcFmtAngle(j.limit_lo))}"></td>
+          <td><input type="number" step="any" class="vcInput ${st.outDef ? "vcInvalid" : ""}" data-jf="default_pos" data-gi="${gi}" data-ji="${ji}" value="${esc(vcFmtAngle(j.default_pos))}"></td>
+          <td><input type="number" step="any" class="vcInput ${st.badRange ? "vcInvalid" : ""}" data-jf="limit_hi" data-gi="${gi}" data-ji="${ji}" value="${esc(vcFmtAngle(j.limit_hi))}"></td>
+          <td><input type="number" step="any" class="vcInput" data-jf="max_vel" data-gi="${gi}" data-ji="${ji}" value="${esc(j.max_vel)}"></td>
+          <td><input type="number" step="any" class="vcInput" data-jf="max_torque" data-gi="${gi}" data-ji="${ji}" value="${esc(j.max_torque)}"></td>
+          <td><input type="number" step="any" class="vcInput" data-jf="armature" data-gi="${gi}" data-ji="${ji}" value="${esc(j.armature ?? 0)}"></td>
+          <td data-jst="${gi}:${ji}">${st.badRange ? '<span class="vcWarnPill">倒置</span>' : (st.outDef ? '<span class="vcWarnPill">越界</span>' : '<span class="vcOkPill">✓</span>')}</td>
+        </tr>`);
+      });
+    });
+
+    const cgroups = sp.contact_groups || [];
+    const contactRowsHtml = cgroups.length
+      ? cgroups.map((cg, idx) => `<tr>
+          <td style="width:18%"><input type="text" class="vcInput mono" data-cgf="name" data-ci="${idx}" value="${esc(cg.name || "")}"></td>
+          <td><input type="text" class="vcInput mono" data-cgf="body_patterns" data-ci="${idx}" value="${esc(Array.isArray(cg.body_patterns) ? cg.body_patterns.join(", ") : (cg.body_patterns || ""))}" placeholder=".*wheel.*, .*foot.*"></td>
+          <td style="width:110px"><input type="number" step="any" class="vcInput" data-cgf="force_threshold" data-ci="${idx}" value="${esc(cg.force_threshold ?? 1.0)}"></td>
+          <td style="width:105px"><label class="vcCheckInline"><input type="checkbox" data-cgf="illegal" data-ci="${idx}" ${cg.illegal ? "checked" : ""}>违规终止</label></td>
+          <td style="width:42px"><button type="button" class="vcIconBtn del" data-cg-del="${idx}" title="删除接触组">✕</button></td>
+        </tr>`).join("")
+      : '<tr><td colspan="5" class="muted">暂无接触组</td></tr>';
+
+    const passives = sp.passive_elements || [];
+    const groupOpts = (sp.joint_groups || []).map((g) => g.name);
+    const passiveCardsHtml = passives.length
+      ? `<div class="vcItemList">${passives.map((pe, idx) => {
+          const isGas = pe.type === "GasSpring";
+          const targetVal = pe.joint_names?.length ? pe.joint_names.join(", ") : (pe.group || groupOpts[0] || "");
+          const paramFields = isGas
+            ? `<div class="vcField"><label class="vcFieldLbl">伸出力 f_ext_n (N)</label><input type="number" step="any" class="vcInput" data-pef="f_ext_n" data-pi="${idx}" value="${esc(pe.f_ext_n ?? 45)}"></div>
+               <div class="vcField"><label class="vcFieldLbl">刚度递增比 progression</label><input type="number" step="any" class="vcInput" data-pef="progression" data-pi="${idx}" value="${esc(pe.progression ?? 1.17)}"></div>
+               <div class="vcField"><label class="vcFieldLbl">方向符号 sign</label><input type="number" step="1" class="vcInput" data-pef="sign" data-pi="${idx}" value="${esc(pe.sign ?? 1)}"></div>`
+            : `<div class="vcField"><label class="vcFieldLbl">阻尼 damping</label><input type="number" step="any" class="vcInput" data-pef="damping" data-pi="${idx}" value="${esc(pe.damping ?? 0)}"></div>
+               <div class="vcField"><label class="vcFieldLbl">刚度 stiffness</label><input type="number" step="any" class="vcInput" data-pef="stiffness" data-pi="${idx}" value="${esc(pe.stiffness ?? 0)}"></div>
+               <div class="vcField"><label class="vcFieldLbl">平衡位 equilibrium</label><input type="number" step="any" class="vcInput" data-pef="equilibrium" data-pi="${idx}" value="${esc(pe.equilibrium ?? 0)}"></div>`;
+          return `<div class="vcItemCard">
+            <div class="vcItemHead">
+              <span class="vcDrTitle"><span class="tag running">${isGas ? "气弹簧" : "阻尼/弹簧"}</span> <span class="mono">${esc(pe.name || "未命名")}</span></span>
+              <button type="button" class="vcIconBtn del" data-pe-del="${idx}" title="删除被动元件">✕ 删除</button>
+            </div>
+            <div class="vcItemGrid">
+              <div class="vcField"><label class="vcFieldLbl">名称</label><input type="text" class="vcInput mono" data-pef="name" data-pi="${idx}" value="${esc(pe.name || "")}"></div>
+              <div class="vcField"><label class="vcFieldLbl">元件类型</label><select class="vcSelect" data-pef="type" data-pi="${idx}">
+                <option value="LinearDamping" ${!isGas ? "selected" : ""}>阻尼 / 弹簧</option>
+                <option value="GasSpring" ${isGas ? "selected" : ""}>气弹簧</option>
+              </select></div>
+              <div class="vcField"><label class="vcFieldLbl">作用关节组 / 关节名</label><input type="text" class="vcInput mono" data-pef="target" data-pi="${idx}" value="${esc(targetVal)}" placeholder="填关节组名或逗号分隔关节名"></div>
+              ${paramFields}
+            </div>
+          </div>`;
+        }).join("")}</div>`
+      : '<p class="muted m0">暂无被动元件（需要为关节附加粘滞阻尼、弹簧或气弹簧时可点击右上角添加）。</p>';
+
+    body.innerHTML = `
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>基础仿真与评估参数 <small class="mono">${esc(sp.file || `robots/${sp.name}/spec.py`)}</small></h2>
+          <div class="vcMetaStrip">
+            <span class="vcMetaChip"><span>自由度</span><b>${totalJoints} DOF</b></span>
+            <span class="vcMetaChip"><span>控制频率</span><b id="vcSpecHz">${hz} Hz</b></span>
+            <span class="vcMetaChip"><span>USD</span><b class="mono" title="${esc(sp.usd_path || "")}">${esc(sp.usd_path || "—")}</b></span>
+            <span class="vcMetaChip"><span>MJCF</span><b class="mono" title="${esc(sp.mjcf_path || "")}">${esc(sp.mjcf_path || "—")}</b></span>
+          </div>
+        </div>
+        <div class="vcFieldsGrid wide">
+          <div class="vcField"><label class="vcFieldLbl">显示名称</label><input type="text" class="vcInput" data-spf="title" value="${esc(sp.title || "")}"></div>
+          <div class="vcField vcFieldSpan2"><label class="vcFieldLbl">机器人简介</label><input type="text" class="vcInput" data-spf="description" value="${esc(sp.description || "")}"></div>
+          <div class="vcField"><label class="vcFieldLbl">基座刚体名 (base_body_name)</label><input type="text" class="vcInput mono" data-spf="base_body_name" value="${esc(sp.base_body_name || "base_link")}"></div>
+          <div class="vcField"><label class="vcFieldLbl">仿真步长 sim_dt (s)</label><input type="number" step="0.0005" min="0.0001" class="vcInput" data-spf="sim_dt" value="${esc(sp.sim_dt)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">控制降采样 decimation</label><input type="number" step="1" min="1" class="vcInput" data-spf="decimation" value="${esc(sp.decimation)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">出生位置 spawn_pos (X / Y / Z m)</label>
+            <div class="vcTriple">
+              <input type="number" step="0.05" class="vcInput" data-sppos="0" value="${esc((sp.spawn_pos || [0, 0, 0.5])[0])}">
+              <input type="number" step="0.05" class="vcInput" data-sppos="1" value="${esc((sp.spawn_pos || [0, 0, 0.5])[1])}">
+              <input type="number" step="0.05" class="vcInput" data-sppos="2" value="${esc((sp.spawn_pos || [0, 0, 0.5])[2])}">
+            </div>
+          </div>
+          <div class="vcField"><label class="vcFieldLbl">环境间距 env_spacing (m)</label><input type="number" step="0.1" class="vcInput" data-spf="default_env_spacing" value="${esc(sp.default_env_spacing)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">标称高度 nominal_height (m)</label><input type="number" step="0.01" class="vcInput" data-spf="nominal_height" value="${esc(sp.nominal_height ?? "")}" placeholder="自动"></div>
+          <div class="vcField"><label class="vcFieldLbl">摔倒阈值 min_eval_height (m)</label><input type="number" step="0.01" class="vcInput" data-spf="min_eval_height" value="${esc(sp.min_eval_height ?? "")}" placeholder="自动"></div>
+          <div class="vcField"><label class="vcFieldLbl">评估目标速度 eval_vel_target (m/s)</label><input type="number" step="0.05" class="vcInput" data-spf="eval_vel_target" value="${esc(sp.eval_vel_target)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">评估推力速度 eval_push_vel (m/s)</label><input type="number" step="0.05" class="vcInput" data-spf="eval_push_vel" value="${esc(sp.eval_push_vel)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">出生安全余量 clearance (m)</label><input type="number" step="0.005" class="vcInput" data-spf="spawn_clearance_m" value="${esc(sp.spawn_clearance_m ?? 0)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">PhysX 求解器迭代 (pos / vel)</label>
+            <div class="vcPair">
+              <input type="number" step="1" min="1" class="vcInput" data-spf="solver_pos_iters" value="${esc(sp.solver_pos_iters)}">
+              <input type="number" step="1" min="0" class="vcInput" data-spf="solver_vel_iters" value="${esc(sp.solver_vel_iters)}">
+            </div>
+          </div>
+          <div class="vcField"><label class="vcFieldLbl">物理选项</label>
+            <div class="actions m0">
+              <label class="vcCheckInline"><input type="checkbox" data-spb="fix_root_link" ${sp.fix_root_link ? "checked" : ""}>固定基座</label>
+              <label class="vcCheckInline"><input type="checkbox" data-spb="self_collisions" ${sp.self_collisions ? "checked" : ""}>启用自碰撞</label>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>关节属性与限位 <small>共 ${totalJoints} 个关节 · 当前角度单位 ${uLbl}（保存回 spec.py 自动换算为 rad）</small></h2>
+        </div>
+        <div class="vcTableWrap">
+          <table class="vcTable vcJointTable">
+            <colgroup>
+              <col style="width:18%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%">
+              <col style="width:11%"><col style="width:11%"><col style="width:9.5%"><col style="width:52px">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>关节名</th>
+                <th>零偏 (${uLbl})</th><th>下限 (${uLbl})</th><th>默认位 (${uLbl})</th><th>上限 (${uLbl})</th>
+                <th>最大速度</th><th>最大力矩</th><th>转子惯量</th><th>校验</th>
+              </tr>
+            </thead>
+            <tbody>${jointRowsHtml.join("")}</tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>接触组 (ContactGroup) <small>${cgroups.length} 项</small></h2>
+          <button type="button" class="btnSm" id="vcAddContactBtn">+ 添加接触组</button>
+        </div>
+        <div class="vcTableWrap">
+          <table class="vcTable">
+            <thead><tr><th>名称</th><th>刚体正则（逗号分隔）</th><th>力阈值 (N)</th><th>终止</th><th></th></tr></thead>
+            <tbody>${contactRowsHtml}</tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>被动元件 (PassiveElement) <small>${passives.length} 项</small></h2>
+          <button type="button" class="btnSm" id="vcAddPassiveBtn">+ 添加阻尼/弹簧</button>
+        </div>
+        ${passiveCardsHtml}
+      </article>`;
+
+    // Bind scalar spec fields
+    body.querySelectorAll("[data-spf]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const k = inp.dataset.spf;
+        if (inp.type === "number") {
+          const s = inp.value.trim();
+          if ((k === "nominal_height" || k === "min_eval_height") && s === "") {
+            sp[k] = null;
+          } else {
+            const n = Number(s);
+            if (Number.isFinite(n)) sp[k] = k.includes("iters") || k === "decimation" ? Math.round(n) : n;
+          }
+          if (k === "sim_dt" || k === "decimation") {
+            const hzEl = $("vcSpecHz");
+            if (hzEl) {
+              const nhz = 1.0 / Math.max(Number(sp.sim_dt || 0.002) * Math.max(1, Number(sp.decimation || 1)), 1e-6);
+              hzEl.textContent = `${nhz.toFixed(1)} Hz`;
+            }
+          }
+        } else {
+          sp[k] = inp.value;
+        }
+        vcMarkDirty("spec");
+      });
+    });
+    body.querySelectorAll("[data-sppos]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.sppos);
+        const n = Number(inp.value);
+        if (!Array.isArray(sp.spawn_pos)) sp.spawn_pos = [0, 0, 0.5];
+        if (Number.isFinite(n)) sp.spawn_pos[idx] = n;
+        vcMarkDirty("spec");
+      });
+    });
+    body.querySelectorAll("[data-spb]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        sp[inp.dataset.spb] = inp.checked;
+        vcMarkDirty("spec");
+      });
+    });
+
+    // Bind per-joint inputs (with zero-rerender live range validation!)
+    body.querySelectorAll("[data-jf]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const gi = Number(inp.dataset.gi), ji = Number(inp.dataset.ji), f = inp.dataset.jf;
+        const j = sp.joint_groups[gi]?.joints?.[ji];
+        if (!j) return;
+        const isAngle = ["offset", "limit_lo", "default_pos", "limit_hi"].includes(f);
+        j[f] = isAngle ? vcParseAngle(inp.value, j[f]) : (Number.isFinite(Number(inp.value)) ? Number(inp.value) : j[f]);
+        const st = vcJointStatus(j);
+        const row = body.querySelector(`[data-jrow="${gi}:${ji}"]`);
+        if (row) {
+          row.querySelector('[data-jf="limit_lo"]')?.classList.toggle("vcInvalid", st.badRange);
+          row.querySelector('[data-jf="limit_hi"]')?.classList.toggle("vcInvalid", st.badRange);
+          row.querySelector('[data-jf="default_pos"]')?.classList.toggle("vcInvalid", st.outDef);
+          const cell = row.querySelector(`[data-jst="${gi}:${ji}"]`);
+          if (cell) {
+            cell.innerHTML = st.badRange ? '<span class="vcWarnPill">倒置</span>' : (st.outDef ? '<span class="vcWarnPill">越界</span>' : '<span class="vcOkPill">✓</span>');
+          }
+        }
+        vcMarkDirty("spec");
+      });
+    });
+
+    // Bind ContactGroups
+    body.querySelectorAll("[data-cgf]").forEach((inp) => {
+      const ev = inp.type === "checkbox" ? "change" : "input";
+      inp.addEventListener(ev, () => {
+        const ci = Number(inp.dataset.ci), f = inp.dataset.cgf;
+        const cg = sp.contact_groups[ci];
+        if (!cg) return;
+        if (f === "illegal") cg.illegal = inp.checked;
+        else if (f === "force_threshold") cg.force_threshold = Number(inp.value) || 0;
+        else if (f === "body_patterns") cg.body_patterns = inp.value.split(",").map((x) => x.trim()).filter(Boolean);
+        else cg[f] = inp.value;
+        vcMarkDirty("spec");
+      });
+    });
+    body.querySelectorAll("[data-cg-del]").forEach((btn) => {
+      btn.onclick = () => {
+        sp.contact_groups.splice(Number(btn.dataset.cgDel), 1);
+        vcMarkDirty("spec");
+        renderVcSpec(body);
+      };
+    });
+    if ($("vcAddContactBtn")) {
+      $("vcAddContactBtn").onclick = () => {
+        sp.contact_groups = sp.contact_groups || [];
+        sp.contact_groups.push({ name: `contact_${sp.contact_groups.length + 1}`, body_patterns: [".*link.*"], force_threshold: 1.0, illegal: false });
+        vcMarkDirty("spec");
+        renderVcSpec(body);
+      };
+    }
+
+    // Bind PassiveElements
+    body.querySelectorAll("[data-pef]").forEach((inp) => {
+      const ev = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(ev, () => {
+        const pi = Number(inp.dataset.pi), f = inp.dataset.pef;
+        const pe = sp.passive_elements[pi];
+        if (!pe) return;
+        if (f === "type") {
+          pe.type = inp.value;
+          vcMarkDirty("spec");
+          renderVcSpec(body);
+          return;
+        }
+        if (f === "target") {
+          const val = inp.value.trim();
+          if (groupOpts.includes(val)) {
+            pe.group = val;
+            pe.joint_names = null;
+          } else {
+            pe.group = null;
+            pe.joint_names = val.split(",").map((x) => x.trim()).filter(Boolean);
+          }
+        } else if (f === "name") {
+          pe.name = inp.value;
+        } else {
+          pe[f] = Number(inp.value) || 0;
+        }
+        vcMarkDirty("spec");
+      });
+    });
+    body.querySelectorAll("[data-pe-del]").forEach((btn) => {
+      btn.onclick = () => {
+        sp.passive_elements.splice(Number(btn.dataset.peDel), 1);
+        vcMarkDirty("spec");
+        renderVcSpec(body);
+      };
+    });
+    if ($("vcAddPassiveBtn")) {
+      $("vcAddPassiveBtn").onclick = () => {
+        sp.passive_elements = sp.passive_elements || [];
+        sp.passive_elements.push({
+          type: "LinearDamping",
+          name: `damping_${sp.passive_elements.length + 1}`,
+          group: groupOpts[0] || null,
+          joint_names: null,
+          damping: 0.05,
+          stiffness: 0.0,
+          equilibrium: 0.0,
+        });
+        vcMarkDirty("spec");
+        renderVcSpec(body);
+      };
+    }
+  }
+
+  // ---- Panel 2: sensors.py (传感器)
+  const VC_SENSOR_LABELS = {
+    imu: "IMU 惯性测量单元 (IMUSensorSpec)",
+    encoder: "关节编码器 (EncoderSensorSpec)",
+    contact: "接触力传感器 (ContactSensorSpec)",
+    raycaster: "地形高度扫描仪 (RayCasterSpec)",
+    custom: "自定义传感器",
+  };
+
+  function renderVcSensors(body) {
+    const sec = S.vcDraft.sensors;
+    const items = sec.items || [];
+
+    const cardsHtml = items.length
+      ? `<div class="vcItemList">${items.map((s, idx) => {
+          let fields = "";
+          if (s.type === "imu") {
+            fields = `<div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">名称 (name)</label><input type="text" class="vcInput mono" data-sf="name" data-si="${idx}" value="${esc(s.name)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">绑定刚体 (body_name)</label><input type="text" class="vcInput mono" data-sf="body_name" data-si="${idx}" value="${esc(s.body_name || "")}" placeholder="默认基座"></div>
+              <div class="vcField"><label class="vcFieldLbl">陀螺仪噪声 gyro_noise_std</label><input type="number" step="0.005" class="vcInput" data-sf="gyro_noise_std" data-si="${idx}" value="${esc(s.gyro_noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">姿态噪声 attitude_noise_std</label><input type="number" step="0.002" class="vcInput" data-sf="attitude_noise_std" data-si="${idx}" value="${esc(s.attitude_noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">加速度噪声 accel_noise_std</label><input type="number" step="0.01" class="vcInput" data-sf="accel_noise_std" data-si="${idx}" value="${esc(s.accel_noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">姿态零偏范围 bias_rp_range</label><input type="number" step="0.005" class="vcInput" data-sf="bias_rp_range" data-si="${idx}" value="${esc(s.bias_rp_range ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">陀螺零偏范围 bias_gyro_range</label><input type="number" step="0.005" class="vcInput" data-sf="bias_gyro_range" data-si="${idx}" value="${esc(s.bias_gyro_range ?? 0)}"></div>
+            </div>`;
+          } else if (s.type === "encoder") {
+            fields = `<div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">名称 (name)</label><input type="text" class="vcInput mono" data-sf="name" data-si="${idx}" value="${esc(s.name)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">位置噪声 pos_noise_std (rad)</label><input type="number" step="0.001" class="vcInput" data-sf="pos_noise_std" data-si="${idx}" value="${esc(s.pos_noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">速度噪声 vel_noise_std (rad/s)</label><input type="number" step="0.01" class="vcInput" data-sf="vel_noise_std" data-si="${idx}" value="${esc(s.vel_noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">零位偏移</label><label class="vcCheckInline"><input type="checkbox" data-sb="use_offsets" data-si="${idx}" ${s.use_offsets !== false ? "checked" : ""}>应用 spec.py 关节零位偏移</label></div>
+            </div>`;
+          } else if (s.type === "contact") {
+            fields = `<div class="vcFieldsGrid wide">
+              <div class="vcField"><label class="vcFieldLbl">名称 (name)</label><input type="text" class="vcInput mono" data-sf="name" data-si="${idx}" value="${esc(s.name)}"></div>
+              <div class="vcField vcFieldSpan2"><label class="vcFieldLbl">Isaac Prim 路径 (prim_path)</label><input type="text" class="vcInput mono" data-sf="prim_path" data-si="${idx}" value="${esc(s.prim_path || "/World/envs/env_.*/Robot/.*")}"></div>
+              <div class="vcField"><label class="vcFieldLbl">默认接触力阈值 (N)</label><input type="number" step="0.5" class="vcInput" data-sf="default_force_threshold" data-si="${idx}" value="${esc(s.default_force_threshold ?? 1.0)}"></div>
+            </div>`;
+          } else if (s.type === "raycaster") {
+            const sz = s.size || [1.0, 0.8];
+            const off = s.offset || [0, 0, 0];
+            const cl = s.clip_range || [-2, 2];
+            fields = `<div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">名称 (name)</label><input type="text" class="vcInput mono" data-sf="name" data-si="${idx}" value="${esc(s.name)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">扫描范围 size X / Y (m)</label><div class="vcPair"><input type="number" step="0.1" class="vcInput" data-sarr="size:0" data-si="${idx}" value="${esc(sz[0])}"><input type="number" step="0.1" class="vcInput" data-sarr="size:1" data-si="${idx}" value="${esc(sz[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">网格分辨率 resolution (m)</label><input type="number" step="0.02" min="0.02" class="vcInput" data-sf="resolution" data-si="${idx}" value="${esc(s.resolution ?? 0.2)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">安装偏移 offset X/Y/Z (m)</label><div class="vcTriple"><input type="number" step="0.05" class="vcInput" data-sarr="offset:0" data-si="${idx}" value="${esc(off[0])}"><input type="number" step="0.05" class="vcInput" data-sarr="offset:1" data-si="${idx}" value="${esc(off[1])}"><input type="number" step="0.05" class="vcInput" data-sarr="offset:2" data-si="${idx}" value="${esc(off[2])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">裁剪范围 clip_range (m)</label><div class="vcPair"><input type="number" step="0.2" class="vcInput" data-sarr="clip_range:0" data-si="${idx}" value="${esc(cl[0])}"><input type="number" step="0.2" class="vcInput" data-sarr="clip_range:1" data-si="${idx}" value="${esc(cl[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">测量噪声 noise_std (m)</label><input type="number" step="0.005" class="vcInput" data-sf="noise_std" data-si="${idx}" value="${esc(s.noise_std ?? 0)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">朝向对齐</label><label class="vcCheckInline"><input type="checkbox" data-sb="yaw_aligned" data-si="${idx}" ${s.yaw_aligned !== false ? "checked" : ""}>随机身航向旋转</label></div>
+            </div>`;
+          } else {
+            fields = `<p class="muted m0">自定义传感器类 <code class="mono">${esc(s.class_name || s.name)}</code>，请点击右上角「在 VS Code 打开」直接编辑源码。</p>`;
+          }
+          return `<div class="vcItemCard">
+            <div class="vcItemHead">
+              <span class="vcDrTitle"><span class="tag running">${esc(s.type.toUpperCase())}</span> ${esc(VC_SENSOR_LABELS[s.type] || s.type)}</span>
+              <button type="button" class="vcIconBtn del" data-s-del="${idx}" title="移除传感器">✕ 删除</button>
+            </div>
+            ${fields}
+          </div>`;
+        }).join("")}</div>`
+      : '<p class="muted m0">当前机器人尚未配置任何传感器，可点击右上角添加。</p>';
+
+    body.innerHTML = `<article class="vcCard">
+      <div class="vcCardHead">
+        <h2>传感器列表 <small class="mono">${esc(sec.file || "sensors.py")}</small> <small>· 共 ${items.length} 个</small></h2>
+        <div class="actions m0">
+          <select id="vcAddSensorSel" class="vcSelect" style="width:auto">
+            <option value="imu">IMU (IMUSensorSpec)</option>
+            <option value="encoder">关节编码器 (EncoderSensorSpec)</option>
+            <option value="contact">接触力传感器 (ContactSensorSpec)</option>
+            <option value="raycaster">地形高度扫描 (RayCasterSpec)</option>
+          </select>
+          <button type="button" class="btnSm primary" id="vcAddSensorBtn">+ 添加传感器</button>
+        </div>
+      </div>
+      ${cardsHtml}
+    </article>`;
+
+    body.querySelectorAll("[data-sf]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const s = items[Number(inp.dataset.si)];
+        if (!s) return;
+        s[inp.dataset.sf] = inp.type === "number" ? (Number(inp.value) || 0) : inp.value;
+        vcMarkDirty("sensors");
+      });
+    });
+    body.querySelectorAll("[data-sb]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const s = items[Number(inp.dataset.si)];
+        if (s) s[inp.dataset.sb] = inp.checked;
+        vcMarkDirty("sensors");
+      });
+    });
+    body.querySelectorAll("[data-sarr]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const s = items[Number(inp.dataset.si)];
+        if (!s) return;
+        const [k, pos] = inp.dataset.sarr.split(":");
+        if (!Array.isArray(s[k])) s[k] = [];
+        s[k][Number(pos)] = Number(inp.value) || 0;
+        vcMarkDirty("sensors");
+      });
+    });
+    body.querySelectorAll("[data-s-del]").forEach((btn) => {
+      btn.onclick = () => {
+        items.splice(Number(btn.dataset.sDel), 1);
+        vcMarkDirty("sensors");
+        renderVcSensors(body);
+      };
+    });
+    if ($("vcAddSensorBtn")) {
+      $("vcAddSensorBtn").onclick = () => {
+        const st = $("vcAddSensorSel").value;
+        const existing = new Set(items.map((x) => x.name));
+        const uniq = (base) => {
+          if (!existing.has(base)) return base;
+          for (let i = 2; i < 99; i++) if (!existing.has(`${base}_${i}`)) return `${base}_${i}`;
+          return `${base}_${Date.now() % 1000}`;
+        };
+        if (st === "imu") {
+          items.push({ type: "imu", name: uniq("imu"), body_name: "", gyro_noise_std: 0.05, attitude_noise_std: 0.015, accel_noise_std: 0.0, bias_rp_range: 0.02, bias_gyro_range: 0.01 });
+        } else if (st === "encoder") {
+          items.push({ type: "encoder", name: uniq("encoder"), pos_noise_std: 0.005, vel_noise_std: 0.05, use_offsets: true });
+        } else if (st === "contact") {
+          items.push({ type: "contact", name: uniq("contact"), prim_path: "/World/envs/env_.*/Robot/.*", default_force_threshold: 1.0 });
+        } else if (st === "raycaster") {
+          items.push({ type: "raycaster", name: uniq("height_scan"), size: [1.0, 0.8], resolution: 0.2, offset: [0.0, 0.0, 0.0], yaw_aligned: true, clip_range: [-2.0, 2.0], noise_std: 0.01 });
+        }
+        vcMarkDirty("sensors");
+        renderVcSensors(body);
+      };
+    }
+  }
+
+  // ---- Panel 3: observations.py (观测 · 接口契约双栏风格)
+  function vcInferObsFrameDim(t) {
+    if (t.kind === "expr") {
+      return Number.isFinite(Number(t.frame_dim)) && Number(t.frame_dim) > 0 ? Number(t.frame_dim) : null;
+    }
+    const src = String(t.source || "").trim();
+    const spec = S.vcDraft?.spec || {};
+    const jgs = spec.joint_groups || [];
+    if (src === "joint_pos" || src === "joint_vel" || src === "motor_torque") {
+      if (t.group) {
+        const g = jgs.find((x) => x.name === t.group);
+        if (g) return (g.joints || []).length;
+      }
+      return jgs.reduce((a, g) => a + (g.joints || []).length, 0) || null;
+    }
+    if (src === "imu.rp") return 2;
+    if (["imu.ang_vel_b", "imu.projected_gravity", "imu.rpy", "lin_vel_b", "ang_vel_b", "projected_gravity", "root_pos_w"].includes(src)) return 3;
+    if (src === "last_action") {
+      const ctrl = S.vcDraft?.control || {};
+      const actDim = (ctrl.groups || []).filter((g) => g.enabled).reduce((a, g) => a + (g.joint_names || []).length, 0);
+      return actDim || Number(t.frame_dim) || null;
+    }
+    if (src === "command") return Number(t.frame_dim) || (spec.fix_root_link ? 1 : 6);
+    if (src === "height_scan.heights") {
+      const rc = (S.vcDraft?.sensors?.items || []).find((s) => s.type === "raycaster");
+      if (rc && rc.size && Number(rc.resolution) > 0) {
+        const nx = Math.floor(Number(rc.size[0]) / Number(rc.resolution) + 1e-6) + 1;
+        const ny = Math.floor(Number(rc.size[1]) / Number(rc.resolution) + 1e-6) + 1;
+        return nx * ny;
+      }
+      return Number(t.frame_dim) || null;
+    }
+    return Number.isFinite(Number(t.frame_dim)) && Number(t.frame_dim) > 0 ? Number(t.frame_dim) : null;
+  }
+
+  function vcComputeObsLayout(terms) {
+    let cursor = 0;
+    let exact = true;
+    const rows = (terms || []).map((t) => {
+      const hist = Math.max(1, Math.round(Number(t.history) || 1));
+      const fdim = vcInferObsFrameDim(t);
+      if (!fdim) {
+        exact = false;
+        return { start: null, stop: null, dim: null, fdim: null };
+      }
+      const dim = fdim * hist;
+      const start = cursor;
+      cursor += dim;
+      return { start, stop: cursor, dim, fdim };
+    });
+    return { rows, total: cursor, exact };
+  }
+
+  function renderVcObservations(body) {
+    const obs = S.vcDraft.observations;
+    const sources = obs.available_sources || [];
+    const jgroupNames = (S.vcDraft.spec?.joint_groups || []).map((g) => g.name);
+    const polLayout = vcComputeObsLayout(obs.policy);
+    const criTerms = obs.separate_critic ? obs.critic : obs.policy;
+    const criLayout = vcComputeObsLayout(criTerms);
+
+    const buildTableHtml = (gKey, terms, layout, readonly) => {
+      if (!terms.length) return '<tr><td colspan="9" class="muted">暂无观测项</td></tr>';
+      return terms.map((t, idx) => {
+        const lay = layout.rows[idx] || {};
+        const sliceTxt = lay.start !== null ? `[${lay.start}:${lay.stop}]` : "[?:?]";
+        const dimTxt = lay.dim !== null ? String(lay.dim) : "?";
+        if (readonly) {
+          const srcLabel = t.kind === "expr"
+            ? `<span class="vcExprPill" title="${esc(t.expr || "")}"><span>λ</span><span class="vcExprText">${esc(t.expr || "自定义表达式")}</span></span>`
+            : `<span class="mono">${esc(t.source)}${t.group ? ` <small class="muted">[${esc(t.group)}]</small>` : ""}</span>`;
+          return `<tr>
+            <td class="mono muted">${sliceTxt}</td>
+            <td class="mono"><b>${esc(t.name)}</b></td>
+            <td>${srcLabel}</td>
+            <td class="numCol mono">${dimTxt}</td>
+            <td class="numCol mono">${esc(t.history)}</td>
+            <td class="numCol mono">${esc(vcFmtScalarOrList(t.scale))}</td>
+            <td class="numCol mono">${esc(t.noise_std ?? 0)}</td>
+            <td>${esc(t.unit || "—")}</td>
+            <td></td>
+          </tr>`;
+        }
+        const editKey = `${gKey}:${idx}`;
+        let srcCell = "";
+        if (t.kind === "expr") {
+          if (S.vcExprEditing[editKey]) {
+            srcCell = `<div class="vcSrcWrap">
+              <input type="text" class="vcInput mono" data-of="expr" data-og="${gKey}" data-oi="${idx}" value="${esc(t.expr || "")}" placeholder="lambda s: ...">
+              <div class="actions m0"><button type="button" class="vcIconBtn" data-expr-done="${editKey}">收起</button><button type="button" class="vcIconBtn" data-open-obs-vs="1" title="在 VS Code 中编辑">VS Code ↗</button></div>
+            </div>`;
+          } else {
+            srcCell = `<span class="vcExprPill" data-expr-edit="${editKey}" title="点击直接编辑表达式（支持 Python lambda）：&#10;${esc(t.expr || "")}"><span>λ</span><span class="vcExprText">${esc(t.expr || "自定义")}</span></span>`;
+          }
+        } else {
+          const needsGrp = ["joint_pos", "joint_vel", "motor_torque"].includes(t.source);
+          const knownSrc = sources.some((x) => x.source === t.source);
+          const srcOpts = sources.map((x) => `<option value="${esc(x.source)}" ${x.source === t.source ? "selected" : ""}>${esc(x.label)}</option>`).join("") +
+            (!knownSrc && t.source ? `<option value="${esc(t.source)}" selected>${esc(t.source)}</option>` : "");
+          const grpSel = needsGrp
+            ? `<select class="vcSelect mono" data-of="group" data-og="${gKey}" data-oi="${idx}">
+                <option value="" ${!t.group ? "selected" : ""}>全部关节</option>
+                ${jgroupNames.map((gn) => `<option value="${esc(gn)}" ${t.group === gn ? "selected" : ""}>group=${esc(gn)}</option>`).join("")}
+              </select>`
+            : "";
+          srcCell = `<div class="vcSrcWrap">
+            <select class="vcSelect" data-of="source" data-og="${gKey}" data-oi="${idx}">${srcOpts}</select>
+            ${grpSel}
+          </div>`;
+        }
+        return `<tr data-orow="${gKey}:${idx}">
+          <td class="mono muted vcColSlice" data-oslice="${gKey}:${idx}">${sliceTxt}</td>
+          <td class="vcColName"><input type="text" class="vcInput mono" data-of="name" data-og="${gKey}" data-oi="${idx}" value="${esc(t.name)}"></td>
+          <td>${srcCell}</td>
+          <td class="numCol vcColDim" data-odim="${gKey}:${idx}">${dimTxt}</td>
+          <td class="vcColNum"><input type="number" min="1" step="1" class="vcInput" data-of="history" data-og="${gKey}" data-oi="${idx}" value="${esc(t.history ?? 1)}"></td>
+          <td class="vcColNum"><input type="text" class="vcInput" data-of="scale" data-og="${gKey}" data-oi="${idx}" value="${esc(vcFmtScalarOrList(t.scale ?? 1))}"></td>
+          <td class="vcColNum"><input type="number" step="0.005" min="0" class="vcInput" data-of="noise_std" data-og="${gKey}" data-oi="${idx}" value="${esc(t.noise_std ?? 0)}"></td>
+          <td class="vcColUnit"><input type="text" class="vcInput" data-of="unit" data-og="${gKey}" data-oi="${idx}" value="${esc(t.unit || "")}" placeholder="rad"></td>
+          <td class="vcColAct"><div class="vcActBtns">
+            <button type="button" class="vcIconBtn" data-omove="up" data-og="${gKey}" data-oi="${idx}" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>
+            <button type="button" class="vcIconBtn" data-omove="dn" data-og="${gKey}" data-oi="${idx}" ${idx === terms.length - 1 ? "disabled" : ""} title="下移">↓</button>
+            <button type="button" class="vcIconBtn del" data-odel="1" data-og="${gKey}" data-oi="${idx}" title="删除">✕</button>
+          </div></td>
+        </tr>`;
+      }).join("");
+    };
+
+    const polDimStr = `${polLayout.total}${polLayout.exact ? "" : "+"} 维`;
+    const criDimStr = `${criLayout.total}${criLayout.exact ? "" : "+"} 维`;
+
+    const criticPaneHtml = obs.separate_critic
+      ? `<div class="vcObsPane">
+          <div class="vcObsPaneHead">
+            <span class="vcObsPaneTitle">Critic 输入 · critic <small class="muted" id="vcCriPaneDim">(${criDimStr} · ${criTerms.length} 项)</small></span>
+            <button type="button" class="btnSm" id="vcSyncCriticBtn" title="使 Critic 与 Actor 保持同步">恢复同步 Actor</button>
+          </div>
+          <div class="vcTableWrap" style="border:0;border-radius:0">
+            <table class="vcTable vcObsTable">
+              <thead><tr><th>切片</th><th>名称</th><th>数据源 / λ</th><th class="numCol">维</th><th>历史</th><th>缩放</th><th>噪声</th><th>单位</th><th></th></tr></thead>
+              <tbody>${buildTableHtml("critic", criTerms, criLayout, false)}</tbody>
+            </table>
+          </div>
+          <div class="vcObsPaneFoot">
+            <small class="muted">可追加 <code>lin_vel_b</code> / <code>root_pos_w</code> 等仿真特权观测。</small>
+            <button type="button" class="btnSm" data-oadd="critic">+ 添加特权观测项</button>
+          </div>
+        </div>`
+      : "";
+
+    body.innerHTML = `
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>观测管道 <small class="mono">${esc(obs.file || "observations.py")}</small></h2>
+          <div class="vcMetaStrip">
+            <span class="vcMetaChip"><span>Actor (policy)</span><b id="vcPolTotal">${polDimStr}</b></span>
+            <span class="vcMetaChip"><span>Critic</span><b id="vcCriTotal">${criDimStr}</b></span>
+            <span class="vcMetaChip"><span>模式</span><b>${obs.separate_critic ? "非对称 Actor-Critic" : "对称共享"}</b></span>
+          </div>
+        </div>
+        <div class="actions m0">
+          <label class="vcCheckInline"><input type="checkbox" id="vcPolNoise" ${obs.policy_enable_noise ? "checked" : ""}>Actor 注入噪声</label>
+          <label class="vcCheckInline"><input type="checkbox" id="vcCriNoise" ${obs.critic_enable_noise ? "checked" : ""}>Critic 注入噪声</label>
+          <label class="vcCheckInline"><input type="checkbox" id="vcSepCritic" ${obs.separate_critic ? "checked" : ""}>独立配置 Critic（非对称特权观测）</label>
+        </div>
+
+        <div class="vcObsSplit ${obs.separate_critic ? "" : "single"}">
+          <div class="vcObsPane">
+            <div class="vcObsPaneHead">
+              <span class="vcObsPaneTitle">${obs.separate_critic ? "Actor 输入 · policy" : "Actor & Critic 共享输入 · policy"} <small class="muted" id="vcPolPaneDim">(${polDimStr} · ${obs.policy.length} 项)</small></span>
+              ${!obs.separate_critic ? '<button type="button" class="btnSm" id="vcEnableCriticBtn">启用独立 Critic</button>' : ""}
+            </div>
+            <div class="vcTableWrap" style="border:0;border-radius:0">
+              <table class="vcTable vcObsTable">
+                <thead><tr><th>切片</th><th>名称</th><th>数据源 / λ</th><th class="numCol">维</th><th>历史</th><th>缩放</th><th>噪声</th><th>单位</th><th></th></tr></thead>
+                <tbody>${buildTableHtml("policy", obs.policy, polLayout, false)}</tbody>
+              </table>
+            </div>
+            <div class="vcObsPaneFoot">
+              <small class="muted">紫色 <b>λ</b> 项为自定义表达式，原样保留；点击可展开微调或跳转 VS Code。</small>
+              <button type="button" class="btnSm" data-oadd="policy">+ 添加观测项</button>
+            </div>
+          </div>
+          ${criticPaneHtml}
+        </div>
+      </article>`;
+
+    const refreshObsSlicesDom = () => {
+      const pl = vcComputeObsLayout(obs.policy);
+      const cl = vcComputeObsLayout(obs.separate_critic ? obs.critic : obs.policy);
+      const pTxt = `${pl.total}${pl.exact ? "" : "+"} 维`;
+      const cTxt = `${cl.total}${cl.exact ? "" : "+"} 维`;
+      if ($("vcPolTotal")) $("vcPolTotal").textContent = pTxt;
+      if ($("vcCriTotal")) $("vcCriTotal").textContent = cTxt;
+      if ($("vcPolPaneDim")) $("vcPolPaneDim").textContent = `(${pTxt} · ${obs.policy.length} 项)`;
+      if ($("vcCriPaneDim")) $("vcCriPaneDim").textContent = `(${cTxt} · ${(obs.separate_critic ? obs.critic : obs.policy).length} 项)`;
+      pl.rows.forEach((r, i) => {
+        const sEl = body.querySelector(`[data-oslice="policy:${i}"]`);
+        const dEl = body.querySelector(`[data-odim="policy:${i}"]`);
+        if (sEl) sEl.textContent = r.start !== null ? `[${r.start}:${r.stop}]` : "[?:?]";
+        if (dEl) dEl.textContent = r.dim !== null ? String(r.dim) : "?";
+      });
+      if (obs.separate_critic) {
+        cl.rows.forEach((r, i) => {
+          const sEl = body.querySelector(`[data-oslice="critic:${i}"]`);
+          const dEl = body.querySelector(`[data-odim="critic:${i}"]`);
+          if (sEl) sEl.textContent = r.start !== null ? `[${r.start}:${r.stop}]` : "[?:?]";
+          if (dEl) dEl.textContent = r.dim !== null ? String(r.dim) : "?";
+        });
+      }
+    };
+
+    $("vcPolNoise").onchange = () => { obs.policy_enable_noise = $("vcPolNoise").checked; vcMarkDirty("observations"); };
+    $("vcCriNoise").onchange = () => { obs.critic_enable_noise = $("vcCriNoise").checked; vcMarkDirty("observations"); };
+    $("vcSepCritic").onchange = () => {
+      obs.separate_critic = $("vcSepCritic").checked;
+      if (obs.separate_critic && (!obs.critic || !obs.critic.length)) obs.critic = vcClone(obs.policy);
+      else if (obs.separate_critic) obs.critic = vcClone(obs.policy);
+      vcMarkDirty("observations");
+      renderVcObservations(body);
+    };
+    if ($("vcEnableCriticBtn")) {
+      $("vcEnableCriticBtn").onclick = () => {
+        obs.separate_critic = true;
+        obs.critic = vcClone(obs.policy);
+        vcMarkDirty("observations");
+        renderVcObservations(body);
+      };
+    }
+    if ($("vcSyncCriticBtn")) {
+      $("vcSyncCriticBtn").onclick = () => {
+        obs.separate_critic = false;
+        obs.critic = vcClone(obs.policy);
+        vcMarkDirty("observations");
+        renderVcObservations(body);
+      };
+    }
+
+    body.querySelectorAll("[data-of]").forEach((inp) => {
+      const ev = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(ev, () => {
+        const gKey = inp.dataset.og, idx = Number(inp.dataset.oi), f = inp.dataset.of;
+        const t = obs[gKey]?.[idx];
+        if (!t) return;
+        if (f === "source") {
+          t.source = inp.value;
+          const meta = sources.find((x) => x.source === inp.value);
+          if (meta && !t.unit) t.unit = meta.unit || "";
+          if (meta?.needs_group && !t.group && jgroupNames.length) t.group = jgroupNames[0];
+          if (!meta?.needs_group) t.group = "";
+          t.frame_dim = null;
+          vcMarkDirty("observations");
+          renderVcObservations(body);
+          return;
+        }
+        if (f === "group") {
+          t.group = inp.value;
+          t.frame_dim = null;
+          vcMarkDirty("observations");
+          refreshObsSlicesDom();
+          return;
+        }
+        if (f === "history") {
+          t.history = Math.max(1, Math.round(Number(inp.value) || 1));
+          vcMarkDirty("observations");
+          refreshObsSlicesDom();
+          return;
+        }
+        if (f === "scale") t.scale = vcParseScalarOrList(inp.value, 1.0);
+        else if (f === "noise_std") t.noise_std = Math.max(0, Number(inp.value) || 0);
+        else t[f] = inp.value;
+        vcMarkDirty("observations");
+      });
+    });
+
+    body.querySelectorAll("[data-omove]").forEach((btn) => {
+      btn.onclick = () => {
+        const gKey = btn.dataset.og, idx = Number(btn.dataset.oi);
+        const list = obs[gKey];
+        const dst = btn.dataset.omove === "up" ? idx - 1 : idx + 1;
+        if (!list || dst < 0 || dst >= list.length) return;
+        const [item] = list.splice(idx, 1);
+        list.splice(dst, 0, item);
+        vcMarkDirty("observations");
+        renderVcObservations(body);
+      };
+    });
+
+    body.querySelectorAll("[data-odel]").forEach((btn) => {
+      btn.onclick = () => {
+        const gKey = btn.dataset.og, idx = Number(btn.dataset.oi);
+        obs[gKey]?.splice(idx, 1);
+        vcMarkDirty("observations");
+        renderVcObservations(body);
+      };
+    });
+
+    body.querySelectorAll("[data-oadd]").forEach((btn) => {
+      btn.onclick = () => {
+        const gKey = btn.dataset.oadd;
+        const list = obs[gKey] || (obs[gKey] = []);
+        const used = new Set(list.map((x) => x.name));
+        const defSrc = gKey === "critic" ? "lin_vel_b" : "joint_pos";
+        const baseName = gKey === "critic" ? "base_lin_vel" : "obs_term";
+        let nm = baseName;
+        for (let i = 2; used.has(nm); i++) nm = `${baseName}_${i}`;
+        list.push({
+          name: nm,
+          kind: "source",
+          source: defSrc,
+          expr: "",
+          group: defSrc === "joint_pos" ? (jgroupNames[0] || "") : "",
+          scale: 1.0,
+          history: 1,
+          clip: [-100.0, 100.0],
+          noise_std: 0.0,
+          unit: defSrc === "lin_vel_b" ? "m/s" : "rad",
+          component_names: [],
+          frame_dim: null,
+        });
+        vcMarkDirty("observations");
+        renderVcObservations(body);
+      };
+    });
+
+    body.querySelectorAll("[data-expr-edit]").forEach((el) => {
+      el.onclick = () => {
+        S.vcExprEditing[el.dataset.exprEdit] = true;
+        renderVcObservations(body);
+      };
+    });
+    body.querySelectorAll("[data-expr-done]").forEach((el) => {
+      el.onclick = () => {
+        delete S.vcExprEditing[el.dataset.exprDone];
+        renderVcObservations(body);
+      };
+    });
+    body.querySelectorAll("[data-open-obs-vs]").forEach((el) => {
+      el.onclick = () => {
+        const rel = S.vcDraft?.observations?.file;
+        if (rel) jumpToCodeFile(rel);
+      };
+    });
+  }
+
+  // ---- Panel 4: control.py (控制器与动作映射)
+  function renderVcControl(body) {
+    const ctrl = S.vcDraft.control;
+    const groups = ctrl.groups || [];
+    const totalAct = groups.filter((g) => g.enabled).reduce((a, g) => a + (g.joint_names || []).length, 0);
+
+    const warnHtml = ctrl.has_custom_modes
+      ? '<p class="warnBox m0">提示：当前 <code>control.py</code> 包含多控制模式条件分支（例如 <code>direct_torque</code>）；通过可视化保存将生成标准的单模式控制管道，如需保留多模式分支请点击「在 VS Code 打开」直接编辑。</p>'
+      : "";
+
+    const rowsHtml = groups.map((g, idx) => {
+      const m = g.mapper_type || "PositionResidualMapper";
+      const c = g.controller_type || "PositionPD";
+      const pol = g.polar || { angle_range: [-0.6, 0.6], length_range: [0.18, 0.36], l1: 0.2, l2: 0.2, knee_sign: -1.0 };
+
+      let mapperFields = "";
+      if (m === "PolarIKMapper") {
+        mapperFields = `<div class="vcPair">
+          <div class="vcField"><label class="vcFieldLbl">连杆 L1 / L2 (m)</label><div class="vcPair"><input type="number" step="0.01" class="vcInput" data-cpol="l1" data-ci="${idx}" value="${esc(pol.l1)}"><input type="number" step="0.01" class="vcInput" data-cpol="l2" data-ci="${idx}" value="${esc(pol.l2)}"></div></div>
+          <div class="vcField"><label class="vcFieldLbl">膝角符号 knee_sign</label><input type="number" step="1" class="vcInput" data-cpol="knee_sign" data-ci="${idx}" value="${esc(pol.knee_sign)}"></div>
+          <div class="vcField"><label class="vcFieldLbl">摆角范围 (rad)</label><div class="vcPair"><input type="number" step="0.05" class="vcInput" data-cpol="ar0" data-ci="${idx}" value="${esc(pol.angle_range[0])}"><input type="number" step="0.05" class="vcInput" data-cpol="ar1" data-ci="${idx}" value="${esc(pol.angle_range[1])}"></div></div>
+          <div class="vcField"><label class="vcFieldLbl">腿长范围 (m)</label><div class="vcPair"><input type="number" step="0.01" class="vcInput" data-cpol="lr0" data-ci="${idx}" value="${esc(pol.length_range[0])}"><input type="number" step="0.01" class="vcInput" data-cpol="lr1" data-ci="${idx}" value="${esc(pol.length_range[1])}"></div></div>
+        </div>`;
+      } else {
+        const scaleHint = m === "PositionResidualMapper" ? "残差缩放 scale (rad，可填逗号列表)"
+          : m === "VelocityTargetMapper" ? "目标速度比例 scale (× max_vel)"
+          : m === "DirectTorqueMapper" ? "力矩比例 scale (× max_torque)"
+          : "绝对位置缩放 scale";
+        mapperFields = `<div class="vcField"><label class="vcFieldLbl">${scaleHint}</label><input type="text" class="vcInput" data-cf="mapper_scale" data-ci="${idx}" value="${esc(vcFmtScalarOrList(g.mapper_scale ?? 0.5))}"></div>`;
+      }
+
+      let ctrlFields = "";
+      if (c === "PositionPD") {
+        ctrlFields = `<div class="vcPair">
+          <div class="vcField"><label class="vcFieldLbl">比例刚度 kp (可逗号分隔)</label><input type="text" class="vcInput" data-cf="kp" data-ci="${idx}" value="${esc(vcFmtScalarOrList(g.kp ?? 40))}"></div>
+          <div class="vcField"><label class="vcFieldLbl">微分阻尼 kd (可逗号分隔)</label><input type="text" class="vcInput" data-cf="kd" data-ci="${idx}" value="${esc(vcFmtScalarOrList(g.kd ?? 2))}"></div>
+        </div>`;
+      } else if (c === "VelocityPI") {
+        ctrlFields = `<div class="vcTriple">
+          <div class="vcField"><label class="vcFieldLbl">速度增益 kv</label><input type="text" class="vcInput" data-cf="kv" data-ci="${idx}" value="${esc(vcFmtScalarOrList(g.kv ?? 1.5))}"></div>
+          <div class="vcField"><label class="vcFieldLbl">积分增益 ki</label><input type="text" class="vcInput" data-cf="ki" data-ci="${idx}" value="${esc(vcFmtScalarOrList(g.ki ?? 0.05))}"></div>
+          <div class="vcField"><label class="vcFieldLbl">积分限幅</label><input type="number" step="0.5" class="vcInput" data-cf="integral_limit" data-ci="${idx}" value="${esc(g.integral_limit ?? 5.0)}"></div>
+        </div>`;
+      } else {
+        ctrlFields = '<small class="muted">力矩直通（TorquePassthrough），由动作映射直接输出电机力矩并按 spec.py 的 max_torque 限幅。</small>';
+      }
+
+      return `<div class="vcCtrlRow ${g.enabled ? "" : "disabled"}">
+        <div class="vcCtrlBlock">
+          <div class="vcCtrlBlockTitle">关节组</div>
+          <label class="vcCheckInline"><input type="checkbox" data-cben="${idx}" ${g.enabled ? "checked" : ""}><b>${esc(g.group)}</b> <small class="muted">(${(g.joint_names || []).length} 关节)</small></label>
+          <div class="vcMetaStrip">${(g.joint_names || []).map((jn) => `<span class="vcMetaChip"><b class="mono">${esc(jn)}</b></span>`).join("")}</div>
+        </div>
+        <div class="vcCtrlBlock">
+          <div class="vcCtrlBlockTitle">动作映射 (ActionMapper)</div>
+          <select class="vcSelect" data-cf="mapper_type" data-ci="${idx}" ${g.enabled ? "" : "disabled"}>
+            <option value="PositionResidualMapper" ${m === "PositionResidualMapper" ? "selected" : ""}>PositionResidualMapper · 位置残差</option>
+            <option value="JointPositionMapper" ${m === "JointPositionMapper" ? "selected" : ""}>JointPositionMapper · 绝对位置</option>
+            <option value="VelocityTargetMapper" ${m === "VelocityTargetMapper" ? "selected" : ""}>VelocityTargetMapper · 目标速度</option>
+            <option value="DirectTorqueMapper" ${m === "DirectTorqueMapper" ? "selected" : ""}>DirectTorqueMapper · 直接力矩</option>
+            <option value="PolarIKMapper" ${m === "PolarIKMapper" ? "selected" : ""}>PolarIKMapper · 极坐标逆解</option>
+          </select>
+          ${mapperFields}
+        </div>
+        <div class="vcCtrlBlock">
+          <div class="vcCtrlBlockTitle">底层执行器 (ActuatorController)</div>
+          <select class="vcSelect" data-cf="controller_type" data-ci="${idx}" ${g.enabled ? "" : "disabled"}>
+            <option value="PositionPD" ${c === "PositionPD" ? "selected" : ""}>PositionPD · 位置 PD</option>
+            <option value="VelocityPI" ${c === "VelocityPI" ? "selected" : ""}>VelocityPI · 速度 PI</option>
+            <option value="TorquePassthrough" ${c === "TorquePassthrough" ? "selected" : ""}>TorquePassthrough · 力矩直通</option>
+          </select>
+          ${ctrlFields}
+        </div>
+      </div>`;
+    }).join("");
+
+    body.innerHTML = `<article class="vcCard">
+      <div class="vcCardHead">
+        <h2>控制器与动作映射 <small class="mono">${esc(ctrl.file || "control.py")}</small></h2>
+        <div class="vcMetaStrip">
+          <span class="vcMetaChip"><span>受控动作维</span><b>${totalAct} 维</b></span>
+        </div>
+      </div>
+      ${warnHtml}
+      <div class="vcFieldsGrid">
+        <div class="vcField"><label class="vcFieldLbl">随机 1 步动作延迟概率 (delay_prob)</label><input type="number" step="0.05" min="0" max="1" class="vcInput" id="vcCtrlDelay" value="${esc(ctrl.delay_prob ?? 0)}"></div>
+        <div class="vcField"><label class="vcFieldLbl">电机反电动势特性</label><label class="vcCheckInline"><input type="checkbox" id="vcCtrlCutoff" ${ctrl.max_speed_cutoff !== false ? "checked" : ""}>启用高速反电动势限幅 (max_speed_cutoff)</label></div>
+      </div>
+      <div class="vcCtrlGrid">${rowsHtml}</div>
+    </article>`;
+
+    $("vcCtrlDelay").addEventListener("input", () => {
+      ctrl.delay_prob = Math.max(0, Math.min(1, Number($("vcCtrlDelay").value) || 0));
+      vcMarkDirty("control");
+    });
+    $("vcCtrlCutoff").addEventListener("change", () => {
+      ctrl.max_speed_cutoff = $("vcCtrlCutoff").checked;
+      vcMarkDirty("control");
+    });
+    body.querySelectorAll("[data-cben]").forEach((cb) => {
+      cb.onchange = () => {
+        groups[Number(cb.dataset.cben)].enabled = cb.checked;
+        vcMarkDirty("control");
+        renderVcControl(body);
+      };
+    });
+    body.querySelectorAll("[data-cf]").forEach((inp) => {
+      const ev = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(ev, () => {
+        const g = groups[Number(inp.dataset.ci)], f = inp.dataset.cf;
+        if (!g) return;
+        if (f === "mapper_type" || f === "controller_type") {
+          g[f] = inp.value;
+          vcMarkDirty("control");
+          renderVcControl(body);
+          return;
+        }
+        if (f === "integral_limit") g[f] = Number(inp.value) || 0;
+        else g[f] = vcParseScalarOrList(inp.value, g[f]);
+        vcMarkDirty("control");
+      });
+    });
+    body.querySelectorAll("[data-cpol]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const g = groups[Number(inp.dataset.ci)];
+        if (!g) return;
+        g.polar = g.polar || { angle_range: [-0.6, 0.6], length_range: [0.18, 0.36], l1: 0.2, l2: 0.2, knee_sign: -1.0 };
+        const v = Number(inp.value) || 0;
+        const k = inp.dataset.cpol;
+        if (k === "ar0") g.polar.angle_range[0] = v;
+        else if (k === "ar1") g.polar.angle_range[1] = v;
+        else if (k === "lr0") g.polar.length_range[0] = v;
+        else if (k === "lr1") g.polar.length_range[1] = v;
+        else g.polar[k] = v;
+        vcMarkDirty("control");
+      });
+    });
+  }
+
+  // ---- Panel 5: dr.py (域随机化 DR)
+  function renderVcDr(body) {
+    const dr = S.vcDraft.dr;
+    const enabledCount = ["control_gain", "push_velocity", "sustained_force", "mass_payload", "friction"]
+      .filter((k) => dr[k]?.enabled).length;
+
+    const card = (key, title, sub, innerHtml) => {
+      const on = Boolean(dr[key]?.enabled);
+      return `<div class="vcDrCard ${on ? "on" : "off"}">
+        <div class="vcDrHead">
+          <div>
+            <div class="vcDrTitle">${title}</div>
+            <div class="vcDrSub">${sub}</div>
+          </div>
+          <label class="vcCheckInline"><input type="checkbox" data-dr-en="${key}" ${on ? "checked" : ""}>${on ? "已启用" : "未启用"}</label>
+        </div>
+        ${on ? innerHtml : '<small class="muted">勾选右上角即可启用该项域随机化。</small>'}
+      </div>`;
+    };
+
+    const cg = dr.control_gain || {};
+    const pv = dr.push_velocity || {};
+    const sf = dr.sustained_force || {};
+    const mp = dr.mass_payload || {};
+    const fr = dr.friction || {};
+
+    body.innerHTML = `
+      <article class="vcCard">
+        <div class="vcCardHead">
+          <h2>域随机化机制 (DRPipeline) <small class="mono">${esc(dr.file || "dr.py")}</small></h2>
+          <span class="vcMetaChip"><span>已启用扰动</span><b>${enabledCount} / 5</b></span>
+        </div>
+        <p class="muted m0" style="font-size:12.5px">集中定义当前机器人的物理扰动项；各课程在「启动训练」用 <code>enable_dr</code> 与 <code>dr_scale</code> 控制开关与强度。</p>
+        <div class="vcDrGrid">
+          ${card("control_gain", "执行器增益与延迟 (ControlGainDR)", "GPU 核内零开销随机缩放 PD/PI 增益、电机出力与 1 步延迟", `
+            <div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">kp 缩放范围</label><div class="vcPair"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.kp_range.0" value="${esc(cg.kp_range[0])}"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.kp_range.1" value="${esc(cg.kp_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">kd 缩放范围</label><div class="vcPair"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.kd_range.0" value="${esc(cg.kd_range[0])}"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.kd_range.1" value="${esc(cg.kd_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">出力强度缩放 strength</label><div class="vcPair"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.strength_range.0" value="${esc(cg.strength_range[0])}"><input type="number" step="0.02" class="vcInput" data-dr="control_gain.strength_range.1" value="${esc(cg.strength_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">延迟概率 delay_prob</label><input type="number" step="0.05" min="0" max="1" class="vcInput" data-dr="control_gain.delay_prob" value="${esc(cg.delay_prob)}"></div>
+            </div>
+            <label class="vcCheckInline"><input type="checkbox" data-drb="control_gain.scale_with_difficulty" ${cg.scale_with_difficulty ? "checked" : ""}>随课程难度 (difficulty) 渐进放大</label>
+          `)}
+          ${card("push_velocity", "瞬时速度冲击 (PushVelocityDR)", "周期性对机身施加质量无关的随机速度脉冲", `
+            <div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">间隔 interval_s (s)</label><input type="number" step="0.5" min="0.5" class="vcInput" data-dr="push_velocity.interval_s" value="${esc(pv.interval_s)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">水平最大速度 max_vel_xy (m/s)</label><input type="number" step="0.05" min="0" class="vcInput" data-dr="push_velocity.max_vel_xy" value="${esc(pv.max_vel_xy)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">垂直最大速度 max_vel_z (m/s)</label><input type="number" step="0.05" min="0" class="vcInput" data-dr="push_velocity.max_vel_z" value="${esc(pv.max_vel_z)}"></div>
+            </div>
+            <label class="vcCheckInline"><input type="checkbox" data-drb="push_velocity.scale_with_difficulty" ${pv.scale_with_difficulty ? "checked" : ""}>随课程难度渐进放大</label>
+          `)}
+          ${card("sustained_force", "持续外推力 (SustainedForceDR)", "周期性施加一段持续时间的随机外力（模拟风载 / 推拉）", `
+            <div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">间隔 interval_s (s)</label><input type="number" step="0.5" min="0.5" class="vcInput" data-dr="sustained_force.interval_s" value="${esc(sf.interval_s)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">持续时长 duration_s (s)</label><input type="number" step="0.1" min="0.05" class="vcInput" data-dr="sustained_force.duration_s" value="${esc(sf.duration_s)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">水平最大力 max_force_xy (N)</label><input type="number" step="1" min="0" class="vcInput" data-dr="sustained_force.max_force_xy" value="${esc(sf.max_force_xy)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">垂直最大力 max_force_z (N)</label><input type="number" step="1" min="0" class="vcInput" data-dr="sustained_force.max_force_z" value="${esc(sf.max_force_z)}"></div>
+            </div>
+            <label class="vcCheckInline"><input type="checkbox" data-drb="sustained_force.scale_with_difficulty" ${sf.scale_with_difficulty ? "checked" : ""}>随课程难度渐进放大</label>
+          `)}
+          ${card("mass_payload", "机身负载质量 (MassPayloadDR)", "PhysX 质量扰动并按比例同步缩放惯量张量", `
+            <div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">目标刚体正则 body_pattern</label><input type="text" class="vcInput mono" data-drs="mass_payload.body_pattern" value="${esc(mp.body_pattern || "")}"></div>
+              <div class="vcField"><label class="vcFieldLbl">质量增减范围 delta (kg)</label><div class="vcPair"><input type="number" step="0.05" class="vcInput" data-dr="mass_payload.mass_delta_range.0" value="${esc(mp.mass_delta_range[0])}"><input type="number" step="0.05" class="vcInput" data-dr="mass_payload.mass_delta_range.1" value="${esc(mp.mass_delta_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">最小质量下限 min_mass (kg)</label><input type="number" step="0.05" min="0.01" class="vcInput" data-dr="mass_payload.min_mass" value="${esc(mp.min_mass)}"></div>
+              <div class="vcField"><label class="vcFieldLbl">重随机周期 (每 N 次 reset)</label><input type="number" step="1" min="1" class="vcInput" data-dri="mass_payload.randomize_every_n_resets" value="${esc(mp.randomize_every_n_resets ?? 1)}"></div>
+            </div>
+            <label class="vcCheckInline"><input type="checkbox" data-drb="mass_payload.apply_once_at_init" ${mp.apply_once_at_init ? "checked" : ""}>仅初始化时施加一次（推荐）</label>
+          `)}
+          ${card("friction", "地面摩擦系数 (FrictionDR)", "随机化静摩擦与动摩擦系数", `
+            <div class="vcFieldsGrid">
+              <div class="vcField"><label class="vcFieldLbl">静摩擦范围 static_range</label><div class="vcPair"><input type="number" step="0.05" min="0.05" class="vcInput" data-dr="friction.static_range.0" value="${esc(fr.static_range[0])}"><input type="number" step="0.05" min="0.05" class="vcInput" data-dr="friction.static_range.1" value="${esc(fr.static_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">动摩擦范围 dynamic_range</label><div class="vcPair"><input type="number" step="0.05" min="0.05" class="vcInput" data-dr="friction.dynamic_range.0" value="${esc(fr.dynamic_range[0])}"><input type="number" step="0.05" min="0.05" class="vcInput" data-dr="friction.dynamic_range.1" value="${esc(fr.dynamic_range[1])}"></div></div>
+              <div class="vcField"><label class="vcFieldLbl">重随机周期 (每 N 次 reset)</label><input type="number" step="1" min="1" class="vcInput" data-dri="friction.randomize_every_n_resets" value="${esc(fr.randomize_every_n_resets ?? 1)}"></div>
+            </div>
+            <label class="vcCheckInline"><input type="checkbox" data-drb="friction.apply_once_at_init" ${fr.apply_once_at_init ? "checked" : ""}>仅初始化时施加一次（推荐）</label>
+          `)}
+        </div>
+      </article>`;
+
+    const setDrPath = (path, val) => {
+      const parts = path.split(".");
+      let cur = dr;
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur = cur[parts[i]];
+        if (!cur) return;
+      }
+      cur[parts[parts.length - 1]] = val;
+      vcMarkDirty("dr");
+    };
+
+    body.querySelectorAll("[data-dr-en]").forEach((cb) => {
+      cb.onchange = () => {
+        dr[cb.dataset.drEn].enabled = cb.checked;
+        vcMarkDirty("dr");
+        renderVcDr(body);
+      };
+    });
+    body.querySelectorAll("[data-dr]").forEach((inp) => {
+      inp.addEventListener("input", () => setDrPath(inp.dataset.dr, Number(inp.value) || 0));
+    });
+    body.querySelectorAll("[data-dri]").forEach((inp) => {
+      inp.addEventListener("input", () => setDrPath(inp.dataset.dri, Math.max(1, Math.round(Number(inp.value) || 1))));
+    });
+    body.querySelectorAll("[data-drs]").forEach((inp) => {
+      inp.addEventListener("input", () => setDrPath(inp.dataset.drs, inp.value));
+    });
+    body.querySelectorAll("[data-drb]").forEach((inp) => {
+      inp.addEventListener("change", () => setDrPath(inp.dataset.drb, inp.checked));
+    });
   }
 
   async function runInlineDevSmoke(overrideExpId = null) {
@@ -2036,6 +3212,8 @@
         const sa = num(a.eval_score) ? a.eval_score : -1e9;
         const sb = num(b.eval_score) ? b.eval_score : -1e9;
         if (sb !== sa) return sb - sa;
+        const stDiff = (b.starred ? 1 : 0) - (a.starred ? 1 : 0);
+        if (stDiff !== 0) return stDiff;
         if (a.run_id === b.run_id) {
           const rd = ckptRank(b.ckpt_name) - ckptRank(a.ckpt_name);
           if (rd !== 0) return rd;
@@ -3087,6 +4265,7 @@
     const allByScore = sortedModels("score");
     const scored = allByScore.filter((m) => num(m.eval_score));
     const best = scored[0] || allByScore.find((m) => m.starred) || allByScore[0] || null;
+    S.bestModelKey = best ? modelKey(best) : null;
     const shown = onlyStar ? all.filter((m) => m.starred) : all;
 
     // Auto-select best model on entry or if current selection disappeared
@@ -3121,7 +4300,8 @@
       return `<div class="mItem ${isSel ? "selected" : ""} ${isBest ? "isBest" : ""}" data-mk="${ek}" tabindex="0" role="button" aria-pressed="${isSel ? "true" : "false"}">
         <div class="mItemHead">
           <div class="mItemTitle">
-            <span>${esc(m.ckpt_name)}</span>
+            <span class="mItemName">${esc(m.ckpt_name)}</span>
+            <button type="button" class="renamePenBtn" data-rename-k="${ek}" title="重命名模型" aria-label="重命名模型"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.6 2.4a1.4 1.4 0 0 1 2 2L5.4 12.6 2 13.5l.9-3.4 8.7-7.7z"/><path d="M10 4l2 2"/></svg></button>
             ${isBest ? '<span class="bestPill">🏆 最佳</span>' : ""}
             ${m.label ? `<span class="tag">${esc(m.label)}</span>` : ""}
           </div>
@@ -3139,6 +4319,12 @@
           ${art.sim2sim ? '<span class="mStatusPill">✓ Sim2Sim</span>' : ""}
           ${expFormats.map((f) => `<span class="mStatusPill exp">✓ ${esc(f.toUpperCase())}</span>`).join("")}
         </div>
+        ${isSel ? `<div class="mItemQuickRow">
+          <button type="button" class="mQuickBtn primary" data-mact="continue" data-mk-act="${ek}">↗ 继续训练</button>
+          <button type="button" class="mQuickBtn" data-mact="vnc" data-mk-act="${ek}">🎥 3D 试跑</button>
+          <button type="button" class="mQuickBtn" data-mact="label" data-mk-act="${ek}">🏷 标签</button>
+          <button type="button" class="mQuickBtn" data-mact="run" data-mk-act="${ek}">详情 ↗</button>
+        </div>` : ""}
       </div>`;
     }).join("") : '<p class="muted m0">暂无匹配模型。</p>';
 
@@ -3160,6 +4346,25 @@
         e.stopPropagation();
         const m = findModelByKey(btn.dataset.delK);
         if (m) deleteModel(m);
+      };
+    });
+    $("modelsList").querySelectorAll("[data-rename-k]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const m = findModelByKey(btn.dataset.renameK);
+        if (m) renameModel(m);
+      };
+    });
+    $("modelsList").querySelectorAll("[data-mact]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const m = findModelByKey(btn.dataset.mkAct);
+        if (!m) return;
+        const act = btn.dataset.mact;
+        if (act === "continue") continueFromModel(m);
+        else if (act === "vnc") openVncDrawer({ mode: "policy", run_id: m.run_id, ckpt_name: m.ckpt_name, exp_id: m.exp_id });
+        else if (act === "label") editModelLabel(m);
+        else if (act === "run") openRun(m.run_id);
       };
     });
 
@@ -3197,6 +4402,35 @@
     } catch (e) { fail("更新标签失败：" + e.message); }
   }
 
+  async function renameModel(m) {
+    try {
+      const curStem = String(m.ckpt_name || "").replace(/\.pt$/i, "");
+      const raw = await ask("重命名模型", curStem, "新名称（自动补全 .pt，支持字母/数字/下划线/短横线）");
+      if (raw === null) return;
+      const trimmed = raw.trim();
+      if (!trimmed) { fail("模型名称不能为空"); return; }
+      const newName = trimmed.toLowerCase().endsWith(".pt") ? trimmed : `${trimmed}.pt`;
+      if (newName === m.ckpt_name) return;
+      const res = await api("/api/models/rename", {
+        method: "POST",
+        body: { run_id: m.run_id, ckpt_name: m.ckpt_name, new_name: newName },
+      });
+      const oldKey = modelKey(m);
+      const finalName = res.new_ckpt_name || newName;
+      const newKey = `${m.run_id}::${finalName}`;
+      if (S.selectedModel === oldKey) S.selectedModel = newKey;
+      if (S.bestModelKey === oldKey) S.bestModelKey = newKey;
+      delete S.modelArtifacts[oldKey];
+      S.sig.models = null;
+      S.sig.inputs = null;
+      S.sig.simBox = null;
+      S.sig.expBox = null;
+      S.sig.schemaBox = null;
+      notice(`模型已重命名为：${finalName}`);
+      await refresh();
+    } catch (e) { fail("重命名模型失败：" + e.message); }
+  }
+
   async function deleteModel(m) {
     const scoreHint = num(m.eval_score) ? `（物理评分 ${fmtNum(m.eval_score, 2)}）` : "";
     const ok = window.confirm(
@@ -3219,8 +4453,9 @@
   }
 
   function renderModelInspector(bestModel) {
-    const m = S.selectedModel ? findModelByKey(S.selectedModel) : null;
-    if (!m) {
+    const sel = S.selectedModel ? findModelByKey(S.selectedModel) : null;
+    const hero = bestModel || sel;
+    if (!hero) {
       $("inspectorEmpty").hidden = false;
       $("inspectorBody").hidden = true;
       return;
@@ -3228,56 +4463,67 @@
     $("inspectorEmpty").hidden = true;
     $("inspectorBody").hidden = false;
 
-    const k = modelKey(m);
-    const isBest = Boolean(bestModel && k === modelKey(bestModel));
+    // Row 1 Top Golden Card: ALWAYS pinned to bestModel (never shifts when selecting other models!)
     const card = $("modelInspector");
     if (card) {
-      card.classList.toggle("modelHeroGold", isBest);
-      card.classList.toggle("modelHeroSelected", !isBest);
+      card.classList.add("modelHeroGold");
+      card.classList.remove("modelHeroSelected");
     }
-
-    $("insName").textContent = m.ckpt_name;
+    $("insName").textContent = hero.ckpt_name;
+    if ($("insRenameBtn")) $("insRenameBtn").onclick = () => renameModel(hero);
     $("insBadges").innerHTML =
-      `${isBest ? '<span class="bestPill">🏆 最佳模型</span>' : '<span class="selModelPill">当前选中</span>'}` +
-      `${m.starred ? '<span class="pinPill">★ 星标</span>' : ""}` +
-      `${m.label ? `<span class="tag">${esc(m.label)}</span>` : ""}`;
-
-    const jumpBtn = $("insJumpBestBtn");
-    if (jumpBtn) {
-      if (!isBest && bestModel) {
-        const bScore = num(bestModel.eval_score) ? ` · ${fmtNum(bestModel.eval_score, 2)}` : "";
-        jumpBtn.textContent = `🏆 当前最佳：${bestModel.ckpt_name}${bScore} ↩`;
-        jumpBtn.title = `最佳模型保持不变（${bestModel.run_id} / ${bestModel.ckpt_name}），点击切换回最佳模型`;
-        jumpBtn.hidden = false;
-        jumpBtn.onclick = () => selectModel(modelKey(bestModel));
-      } else {
-        jumpBtn.hidden = true;
-      }
-    }
+      `<span class="bestPill">🏆 最佳模型</span>` +
+      `${hero.starred ? '<span class="pinPill">★ 星标</span>' : ""}` +
+      `${hero.label ? `<span class="tag">${esc(hero.label)}</span>` : ""}`;
 
     if ($("insScorePill")) {
-      if (num(m.eval_score)) {
+      if (num(hero.eval_score)) {
         $("insScorePill").hidden = false;
-        $("insScorePill").innerHTML = `物理评分 <b>${fmtNum(m.eval_score, 2)}</b>`;
+        $("insScorePill").innerHTML = `物理评分 <b>${fmtNum(hero.eval_score, 2)}</b>`;
       } else {
         $("insScorePill").hidden = true;
       }
     }
-    $("insSub").textContent = `${m.run_id} · ${m.exp_id} · Obs ${m.obs_dim ?? "—"} / Act ${m.action_dim ?? "—"} · ${fmtBytes(m.size_bytes)} · ${when(m.updated_at)}`;
+    $("insSub").textContent = `${hero.run_id} · ${hero.exp_id} · Obs ${hero.obs_dim ?? "—"} / Act ${hero.action_dim ?? "—"} · ${fmtBytes(hero.size_bytes)} · ${when(hero.updated_at)}`;
 
-    $("insStarBtn").textContent = m.starred ? "取消星标" : "★ 星标";
-    $("insStarBtn").onclick = () => toggleModelStar(m);
-    $("insLabelBtn").onclick = () => editModelLabel(m);
-    if ($("insDeleteBtn")) $("insDeleteBtn").onclick = () => deleteModel(m);
-    $("insRunBtn").onclick = () => openRun(m.run_id);
+    $("insStarBtn").textContent = hero.starred ? "取消星标" : "★ 星标";
+    $("insStarBtn").onclick = () => toggleModelStar(hero);
+    $("insLabelBtn").onclick = () => editModelLabel(hero);
+    if ($("insDeleteBtn")) $("insDeleteBtn").onclick = () => deleteModel(hero);
+    $("insRunBtn").onclick = () => openRun(hero.run_id);
 
-    $("insContinueBtn").onclick = () => continueFromModel(m);
-    $("insVncBtn").onclick = () => openVncDrawer({ mode: "policy", run_id: m.run_id, ckpt_name: m.ckpt_name, exp_id: m.exp_id });
+    $("insContinueBtn").onclick = () => continueFromModel(hero);
+    $("insVncBtn").onclick = () => openVncDrawer({ mode: "policy", run_id: hero.run_id, ckpt_name: hero.ckpt_name, exp_id: hero.exp_id });
 
-    syncInspectorActionState(m);
-    renderInspectorResults(m);
-    ensureModelArtifactsLoaded(m);
-    ensureModelSchemaLoaded(m);
+    // Right Column (Sim2Sim + Export) & Bottom (Schema) track the currently selected model
+    const active = sel || hero;
+    syncBestHeroSimButton(hero);
+    syncInspectorActionState(active);
+    renderInspectorResults(active);
+    ensureModelArtifactsLoaded(hero);
+    if (modelKey(active) !== modelKey(hero)) ensureModelArtifactsLoaded(active);
+    ensureModelSchemaLoaded(active);
+  }
+
+  function syncBestHeroSimButton(bestModel) {
+    const simBtn = $("insSim2SimBtn");
+    if (!simBtn || !bestModel) return;
+    const k = modelKey(bestModel);
+    const art = getArtifactsState(bestModel);
+    const simOp = `sim2sim::${k}`;
+    const simBusy = S.inflightOps.has(simOp);
+    const hasSim = !!art.sim2sim;
+    simBtn.disabled = simBusy;
+    if (simBusy) {
+      const sec = Math.max(0, Math.floor((Date.now() - (S.opStartedAt[simOp] || Date.now())) / 1000));
+      simBtn.textContent = `验证中 ${sec}s…`;
+    } else {
+      simBtn.textContent = hasSim ? "↻ 重新验证 Sim2Sim" : "MuJoCo Sim2Sim 验证";
+    }
+    simBtn.onclick = () => {
+      if (S.selectedModel !== k) selectModel(k);
+      runSim2Sim(bestModel, hasSim);
+    };
   }
 
   function syncInspectorActionState(m) {
@@ -3286,15 +4532,22 @@
     const simOp = `sim2sim::${k}`;
     const simBusy = S.inflightOps.has(simOp);
     const hasSim = !!art.sim2sim;
-    const simBtn = $("insSim2SimBtn");
-    simBtn.disabled = simBusy;
-    if (simBusy) {
-      const sec = Math.max(0, Math.floor((Date.now() - (S.opStartedAt[simOp] || Date.now())) / 1000));
-      simBtn.textContent = `验证中 ${sec}s…`;
-    } else {
-      simBtn.textContent = hasSim ? "↻ 重新验证 Sim2Sim" : "MuJoCo Sim2Sim 验证";
+
+    const simRunBtn = $("simRunBtn");
+    if (simRunBtn) {
+      simRunBtn.disabled = simBusy;
+      if (simBusy) {
+        const sec = Math.max(0, Math.floor((Date.now() - (S.opStartedAt[simOp] || Date.now())) / 1000));
+        simRunBtn.textContent = `验证中 ${sec}s…`;
+      } else {
+        simRunBtn.textContent = hasSim ? "↻ 重新验证" : "▶ 运行验证";
+      }
+      simRunBtn.onclick = () => runSim2Sim(m, hasSim);
     }
-    simBtn.onclick = () => runSim2Sim(m, hasSim);
+
+    if (S.bestModelKey && S.bestModelKey === k) {
+      syncBestHeroSimButton(m);
+    }
 
     const fmt = $("insExportFmt").value || "bundle";
     const expOp = `export::${k}::${fmt}`;
@@ -3395,6 +4648,7 @@
     const expBusy = S.inflightOps.has(expOp);
     const simErr = S.opErrors[simOp] || "";
     const expErr = S.opErrors[expOp] || "";
+    if ($("simFor")) $("simFor").textContent = `${m.run_id} / ${m.ckpt_name}`;
     if ($("exportFor")) $("exportFor").textContent = `${m.run_id} / ${m.ckpt_name}`;
 
     // Left 50%: Sim2Sim card body (signature-guarded so <video> never resets on 2.5s poll!)
@@ -3525,6 +4779,7 @@
         loaded: true,
         loading: false,
       };
+      if (S.bestModelKey === k) syncBestHeroSimButton(m);
       if (S.selectedModel === k) {
         syncInspectorActionState(m);
         renderInspectorResults(m);
@@ -3784,16 +5039,25 @@
     delete S.opErrors[opKey];
 
     // Synchronous UI lock before any await
-    if (S.selectedModel === k) {
+    if (S.bestModelKey === k && $("insSim2SimBtn")) {
       $("insSim2SimBtn").disabled = true;
       $("insSim2SimBtn").textContent = "验证中 0s…";
+    }
+    if (S.selectedModel === k) {
+      if ($("simRunBtn")) {
+        $("simRunBtn").disabled = true;
+        $("simRunBtn").textContent = "验证中 0s…";
+      }
       S.sig.simBox = null;
       renderInspectorResults(m);
       $("sim2simBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
     startOpTicker(opKey, (sec) => {
-      if (S.selectedModel === k) {
+      if (S.bestModelKey === k && $("insSim2SimBtn")) {
         $("insSim2SimBtn").textContent = `验证中 ${sec}s…`;
+      }
+      if (S.selectedModel === k) {
+        if ($("simRunBtn")) $("simRunBtn").textContent = `验证中 ${sec}s…`;
         if ($("simElapsed")) $("simElapsed").textContent = String(sec);
       }
     });
@@ -3814,6 +5078,9 @@
     } finally {
       S.inflightOps.delete(opKey);
       stopOpTicker(opKey);
+      if (S.bestModelKey === k) {
+        syncBestHeroSimButton(findModelByKey(k) || m);
+      }
       if (S.selectedModel === k) {
         const latest = findModelByKey(k) || m;
         S.sig.simBox = null;
@@ -4324,7 +5591,9 @@
       // Immediately refresh switcher dropdown right inside generate handler (no poll delay)
       await loadOnboardStatus();
       S.sig = {};
-      S.tree = null;
+      S.vcData = null;
+      S.vcDraft = null;
+      S.vcDirty.clear();
       await Promise.all([refresh(), loadExperiments(true)]);
     } catch (e) {
       $("obGenStatus").textContent = "";
@@ -4417,8 +5686,10 @@
     try {
       await api("/api/onboard/activate", { method: "POST", body: { robot_id: rid } });
       S.sig = {};
-      S.tree = null;
       S.entry = null;
+      S.vcData = null;
+      S.vcDraft = null;
+      S.vcDirty.clear();
       await Promise.all([refresh(), loadExperiments(true), loadOnboardStatus()]);
       notice(`已切换当前机器人为 ${rid}`);
       closeOnboardModal();
@@ -4652,9 +5923,6 @@
     $("focusDetail").onclick = () => { if (S.focusRun) openRun(S.focusRun); };
 
     // Code Dev tab
-    $("codeSidebarToggle").onclick = () => setCodeSidebar(!S.codeSidebarOpen);
-    $("codeSidebarRefresh").onclick = () => loadTree(true);
-    if ($("codeTreeRefresh")) $("codeTreeRefresh").onclick = () => loadTree(true);
     if ($("codeGitDrawerBtn")) $("codeGitDrawerBtn").onclick = () => setCodeTopDrawer(S.codeTopDrawer === "git" ? null : "git");
     $("codeGitDrawerClose").onclick = () => setCodeTopDrawer(null);
     $("codeToolsDrawerBtn").onclick = () => setCodeTopDrawer(S.codeTopDrawer === "tools" ? null : "tools");
@@ -4666,8 +5934,40 @@
         $("codeGitDiffToggle").textContent = pre.hidden ? "工作区 Diff ▾" : "工作区 Diff ▴";
       };
     }
-    $("modeQuickBtn").onclick = () => setCodeMode("quick");
     $("modeVscodeBtn").onclick = () => setCodeMode("vscode");
+    if ($("modeVisualBtn")) $("modeVisualBtn").onclick = () => setCodeMode("visual");
+    if ($("vcTabs")) {
+      $("vcTabs").querySelectorAll("[data-vc-sec]").forEach((btn) => {
+        btn.onclick = () => {
+          S.vcSection = btn.dataset.vcSec;
+          vcSetStatus("");
+          renderVisualConfig();
+        };
+      });
+    }
+    if ($("vcUnitWrap")) {
+      $("vcUnitWrap").querySelectorAll("[data-vc-unit]").forEach((btn) => {
+        btn.onclick = () => {
+          S.vcUnit = btn.dataset.vcUnit;
+          renderVisualConfig();
+        };
+      });
+    }
+    if ($("vcReloadBtn")) $("vcReloadBtn").onclick = () => loadVisualConfig(true);
+    if ($("vcSaveBtn")) $("vcSaveBtn").onclick = () => saveVisualConfigSection(S.vcSection);
+    if ($("vcOpenVscodeBtn")) {
+      $("vcOpenVscodeBtn").onclick = () => {
+        const robot = S.vcDraft?.robot || S.robot?.name || S.state?.robot?.name;
+        const rel = S.vcDraft?.[S.vcSection]?.file || (robot ? `robots/${robot}/${S.vcSection}.py` : null);
+        if (rel) jumpToCodeFile(rel);
+      };
+    }
+    window.addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s" && S.tab === "code" && S.codeMode === "visual") {
+        ev.preventDefault();
+        if (S.vcDirty.has(S.vcSection) && !S.vcSaving) saveVisualConfigSection(S.vcSection);
+      }
+    });
     document.querySelectorAll("[data-qj-robot-file]").forEach((btn) => {
       btn.onclick = () => {
         closeCodeDropMenus();
@@ -4694,36 +5994,10 @@
         setCodeDropMenu("core");
       };
     }
-    $("quickReloadBtn").onclick = () => { if (S.codeFile) { S.codeDirty = false; openSourceFile(S.codeFile); } };
-    $("quickSaveBtn").onclick = saveQuickSource;
-    $("quickEditorArea").addEventListener("input", () => {
-      S.codeDirty = $("quickEditorArea").value !== S.codeOriginal;
-      syncQuickDirtyUi();
-      updateQuickEditorMeta();
-    });
-    $("quickEditorArea").addEventListener("scroll", () => {
-      if ($("quickLineNums")) $("quickLineNums").scrollTop = $("quickEditorArea").scrollTop;
-    });
-    $("quickEditorArea").addEventListener("keyup", updateQuickCursorPos);
-    $("quickEditorArea").addEventListener("click", updateQuickCursorPos);
-    $("quickEditorArea").addEventListener("select", updateQuickCursorPos);
     window.addEventListener("beforeunload", (ev) => {
-      if (S.codeDirty) {
+      if (S.vcDirty.size > 0) {
         ev.preventDefault();
         ev.returnValue = "";
-      }
-    });
-    $("quickEditorArea").addEventListener("keydown", (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
-        ev.preventDefault();
-        if (S.codeFile && !$("quickSaveBtn").disabled) saveQuickSource();
-      } else if (ev.key === "Tab") {
-        ev.preventDefault();
-        const ta = ev.target;
-        const start = ta.selectionStart, end = ta.selectionEnd;
-        ta.value = ta.value.slice(0, start) + "    " + ta.value.slice(end);
-        ta.selectionStart = ta.selectionEnd = start + 4;
-        ta.dispatchEvent(new Event("input"));
       }
     });
     $("codeFullscreenBtn").onclick = () => {
@@ -4734,8 +6008,10 @@
     };
     if ($("vscodeFrame")) {
       $("vscodeFrame").addEventListener("load", () => {
+        injectVsCodeCursorFix();
         syncCodeWorkspaceLayout();
-        setTimeout(syncCodeWorkspaceLayout, 800);
+        setTimeout(() => { injectVsCodeCursorFix(); syncCodeWorkspaceLayout(); }, 800);
+        setTimeout(injectVsCodeCursorFix, 2000);
       });
     }
     window.addEventListener("resize", () => {
@@ -4853,9 +6129,9 @@
     if (targetTab === "code" && harg) {
       const rel = normalizeResearchRel(harg);
       S.codeFile = rel;
-      show("code", { fromHistory: !!opts.fromHistory, deferVsCodeLoad: S.codeMode === "vscode" && !S.vscodeLoaded });
-      if (S.codeMode === "vscode") openFileInVsCode(rel, { silent: true });
-      else openSourceFile(rel);
+      if (S.codeMode !== "vscode") { S.codeMode = "vscode"; syncCodeModeDom(); }
+      show("code", { fromHistory: !!opts.fromHistory, deferVsCodeLoad: !S.vscodeLoaded });
+      openFileInVsCode(rel, { silent: true });
       return;
     }
     show(targetTab, { fromHistory: !!opts.fromHistory });
@@ -4878,8 +6154,7 @@
     show(startTab, { replace: true, fromInit: true, deferVsCodeLoad: startTab === "code" && !!harg && S.codeMode === "vscode" && !S.vscodeLoaded });
     await Promise.all([refresh(), loadExperiments(false)]);
     if (!S._userNavigated && startTab === "code" && harg) {
-      if (S.codeMode === "vscode") openFileInVsCode(S.codeFile, { silent: true });
-      else openSourceFile(S.codeFile);
+      openFileInVsCode(S.codeFile, { silent: true });
     }
     loadCourses(false);
     setInterval(refresh, 2500);

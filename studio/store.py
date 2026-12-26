@@ -557,6 +557,40 @@ class StudioStore:
             )
         return _row_to_model(row)
 
+    def rename_model(
+        self, run_id: str, old_ckpt_name: str, new_ckpt_name: str
+    ) -> dict[str, Any]:
+        now = time.time()
+        with self._lock, self._conn() as conn:
+            run_row = conn.execute("SELECT phase FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if run_row is not None and run_row["phase"] in ("running", "paused", "queued"):
+                raise ValueError(
+                    f"运行 {run_id} 当前处于 {run_row['phase']} 状态，请先停止或取消后再重命名模型。"
+                )
+            old_row = conn.execute(
+                "SELECT * FROM models WHERE run_id = ? AND ckpt_name = ?",
+                (run_id, old_ckpt_name),
+            ).fetchone()
+            if old_row is None:
+                raise ValueError(f"未找到模型 {run_id}/{old_ckpt_name}")
+            if old_ckpt_name == new_ckpt_name:
+                return _row_to_model(old_row)
+            clash = conn.execute(
+                "SELECT 1 FROM models WHERE run_id = ? AND ckpt_name = ?",
+                (run_id, new_ckpt_name),
+            ).fetchone()
+            if clash is not None:
+                raise ValueError(f"同一次运行中已存在同名模型 {new_ckpt_name}")
+            conn.execute(
+                "UPDATE models SET ckpt_name = ?, updated_at = ? WHERE run_id = ? AND ckpt_name = ?",
+                (new_ckpt_name, now, run_id, old_ckpt_name),
+            )
+            row = conn.execute(
+                "SELECT * FROM models WHERE run_id = ? AND ckpt_name = ?",
+                (run_id, new_ckpt_name),
+            ).fetchone()
+        return _row_to_model(row)
+
     def list_models(
         self,
         *,

@@ -12,6 +12,7 @@
 <p align="center">
   <a href="README.md">中文文档 (README)</a> ·
   <a href="#deployment">Deployment</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="docs/architecture.md">Architecture Deep Dive</a>
 </p>
@@ -86,7 +87,7 @@ export RL_PANEL_PORT=18092
 ./scripts/start_v3.sh status
 ```
 
-**Run the 38-test suite & mock smoke check locally:**
+**Run the 39-test suite & mock smoke check locally:**
 
 ```bash
 pip install -e ".[research,dev]"
@@ -105,10 +106,57 @@ PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --sim-backend mo
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/01-overview.png" alt="Overview Cockpit" width="100%">
+      <p align="center"><b>1. Overview Cockpit</b> — Robot summary, auto-detected GPU telemetry, concurrency slots &amp; live learning curves</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/02-code-vscode.png" alt="Embedded VS Code" width="100%">
+      <p align="center"><b>2. Embedded VS Code</b> — Focused 3-layer workspace, 1-click entry jump bar &amp; read-only core guard</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/03-code-visual-spec.png" alt="Visual Config - Robot Spec &amp; Joints" width="100%">
+      <p align="center"><b>3. Visual Config · Spec &amp; Joints</b> — Single-source editing of <code>spec.py</code> with <code>rad/deg</code> toggle &amp; live range checks</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/04-code-visual-obs.png" alt="Visual Config - Observations" width="100%">
+      <p align="center"><b>4. Visual Config · Observations</b> — Live <code>[start:stop]</code> slice preview, asymmetric AC toggle &amp; verbatim <code>λ</code> preservation</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/05-launch.png" alt="Launch &amp; Sweeps" width="100%">
+      <p align="center"><b>5. Course Manager &amp; Launch</b> — Course derivation, hot-start transfer preview &amp; auto-derived <code>@dataclass</code> sweep grid</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/06-compare.png" alt="Experiment Comparison" width="100%">
+      <p align="center"><b>6. Experiment Comparison</b> — Interactive multi-run curves, frame-synced eval videos &amp; full-file code/config Diff</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/07-models-sim2sim.png" alt="Models &amp; MuJoCo Sim2Sim" width="100%">
+      <p align="center"><b>7. Models &amp; MuJoCo Sim2Sim</b> — Pinned best model hero, rename/star/delete &amp; cross-engine MuJoCo Sim2Sim check</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/08-models-export-schema.png" alt="SDK Export &amp; Interface Schema" width="100%">
+      <p align="center"><b>8. SDK Export &amp; Interface Schema</b> — Verified ONNX + Python/C++17 SDK v2 bundle &amp; split input/output contract</p>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Highlights
 
-- **Clean 3-Layer Researcher Layout**:
-  1. **5 Fixed Robot Entry Files** (`research/robots/<robot>/`: `spec.py`, `sensors.py`, `observations.py`, `control.py`, `dr.py`);
+- **Clean 3-Layer Researcher Layout + 5-Panel Visual Configuration**:
+  1. **5 Fixed Robot Entry Files** (`research/robots/<robot>/`: `spec.py`, `sensors.py`, `observations.py`, `control.py`, `dr.py`), editable in both **embedded VS Code** and the **Visual Configuration UI** (writes clean Python directly with AST `lambda` preservation, compile/import verification, and automatic rollback);
   2. **Self-Contained 5-File Course Packages** (`research/experiments/<course>/`: `config.py`, `scene.py`, `rewards.py`, `terminations.py`, `env.py`, plus optional `train.py` for custom loops);
   3. **User Global Workspace** (`research/workspace/`: user algorithms, configs, and resources never overwritten by platform tooling).
 - **Single-Source-of-Truth Python `@dataclass` Configs**: Web UI form schema, CLI `--set` overrides, Cartesian product sweeps, and `config_resolved.yaml` snapshots are all automatically derived from Python code.

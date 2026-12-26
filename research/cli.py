@@ -845,6 +845,31 @@ def _cmd_robot_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_robot_config_read(args: argparse.Namespace) -> int:
+    from robot_visual_config import read_robot_visual_config
+
+    try:
+        res = read_robot_visual_config(args.robot)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 1
+
+
+def _cmd_robot_config_write(args: argparse.Namespace) -> int:
+    from robot_visual_config import write_robot_visual_config
+
+    try:
+        payload = json.loads(Path(args.spec_json).read_text(encoding="utf-8"))
+        res = write_robot_visual_config(args.section, payload, args.robot)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 1
+
+
 def _cmd_diff(args: argparse.Namespace) -> int:
     from core.provenance import compute_run_diff
 
@@ -978,6 +1003,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_insp = rob_sub.add_parser("inspect", help="Inspect USD articulation & generate RobotSpec skeleton")
     p_insp.add_argument("usd_path")
     p_insp.set_defaults(func=_cmd_robot_inspect)
+
+    p_rcfg = sub.add_parser("robot-config", help="Read / write structured visual configuration for active robot")
+    rcfg_sub = p_rcfg.add_subparsers(dest="rcfg_cmd", required=True)
+    p_rc_r = rcfg_sub.add_parser("read", help="Read structured config across all 5 robot fixed entry files")
+    p_rc_r.add_argument("--robot", default=None)
+    p_rc_r.add_argument("--json", action="store_true")
+    p_rc_r.set_defaults(func=_cmd_robot_config_read)
+    p_rc_w = rcfg_sub.add_parser("write", help="Write one robot fixed entry file from structured JSON")
+    p_rc_w.add_argument("--section", required=True, choices=["spec", "sensors", "observations", "control", "dr"])
+    p_rc_w.add_argument("--spec-json", required=True)
+    p_rc_w.add_argument("--robot", default=None)
+    p_rc_w.add_argument("--json", action="store_true")
+    p_rc_w.set_defaults(func=_cmd_robot_config_write)
 
     p_diff = sub.add_parser("diff", help="Compute config and Git diff between two runs")
     p_diff.add_argument("run_a")

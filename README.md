@@ -12,6 +12,7 @@
 <p align="center">
   <a href="README_EN.md">English README</a> ·
   <a href="#部署方式">部署方式</a> ·
+  <a href="#界面与核心功能展示">界面展示</a> ·
   <a href="#核心特性">核心特性</a> ·
   <a href="docs/architecture.md">架构与工程设计文档</a> ·
   <a href="#python--c17-推理-sdk-导出">部署 SDK 导出</a>
@@ -58,7 +59,7 @@ docker compose logs -f studio
 - **健康检查**：`http://<server-ip>:18092/api/health`
 - **常用管理命令**：`docker compose stop` / `docker compose restart` / `docker compose down`
 
-> **嵌入式 VS Code 说明**：若你的镜像内未预装 `code-server`，可在 `docker-compose.yml` 取消注释 `RL_CODE_SERVER_HOST_DIR` 挂载宿主机 `code-server`；未挂载时 Web 驾驶舱仍完整可用（代码页签可使用内置快速编辑器）。
+> **嵌入式 VS Code 说明**：若你的镜像内未预装 `code-server`，可在 `docker-compose.yml` 取消注释 `RL_CODE_SERVER_HOST_DIR` 挂载宿主机 `code-server`；未挂载时 Web 驾驶舱（含**可视化配置**面板）仍完整可用。
 
 ---
 
@@ -129,6 +130,53 @@ PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --sim-backend mo
 
 ---
 
+## 界面与核心功能展示
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/01-overview.png" alt="总览驾驶舱" width="100%">
+      <p align="center"><b>1. 总览驾驶舱</b>：单机器人资产概况、自动识别 GPU 遥测、1/2 并发槽切换与交互式训练曲线</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/02-code-vscode.png" alt="嵌入式 VS Code" width="100%">
+      <p align="center"><b>2. 代码开发 · 嵌入式 VS Code</b>：三层聚焦工作区、顶栏固定入口一键跳转与内核只读防误改</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/03-code-visual-spec.png" alt="可视化配置 · 构型与关节" width="100%">
+      <p align="center"><b>3. 可视化配置 · 构型与关节</b>：直接读写 <code>spec.py</code>，支持 <code>rad/deg</code> 切换、限位越界即时校验与被动元件编辑</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/04-code-visual-obs.png" alt="可视化配置 · 观测管道" width="100%">
+      <p align="center"><b>4. 可视化配置 · 观测管道</b>：实时计算 <code>[start:stop]</code> 切片维度，支持对称/非对称 AC 与自定义 <code>λ</code> 表达式原样保留</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/05-launch.png" alt="启动训练与扫参" width="100%">
+      <p align="center"><b>5. 课程管理与启动训练</b>：一键新建/派生课程、热启动列迁移预览、<code>@dataclass</code> 单源参数表单与多轴扫参</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/06-compare.png" alt="实验对比与同步视频" width="100%">
+      <p align="center"><b>6. 实验对比与同步回放</b>：多运行交互式训练曲线叠加、逐帧同步评估视频对比与全文件源码 Diff</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/07-models-sim2sim.png" alt="最佳模型与 MuJoCo Sim2Sim" width="100%">
+      <p align="center"><b>7. 模型库与 MuJoCo Sim2Sim</b>：置顶最佳模型卡、模型标星/重命名/删除与跨引擎 MuJoCo 闭环验证</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/08-models-export-schema.png" alt="SDK 导出与接口契约" width="100%">
+      <p align="center"><b>8. 推理 SDK 导出与接口契约</b>：ONNX + Python/C++17 Bundle 一键校验导出与左右分栏输入/输出维度契约</p>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 为什么做这个平台？
 
 做机器人 RL 研究时，最消耗注意力的往往不是算法本身，而是高频试错带来的工程摩擦：
@@ -146,7 +194,7 @@ PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --sim-backend mo
 
 | 能力域 | 设计亮点 |
 | --- | --- |
-| **三层清晰代码区** | **机器人 5 个固定入口**（`spec / sensors / observations / control / dr`）+ **独立 5 文件课程包**（`config / scene / rewards / terminations / env`）+ **自由工作区 `workspace/`**，Web 嵌入 VS Code 顶部一键直达，默认前后端双重只读保护平台内核避免误改 |
+| **三层清晰代码区 + 5 面板可视化配置** | **机器人 5 个固定入口**（`spec / sensors / observations / control / dr`）+ **独立 5 文件课程包**（`config / scene / rewards / terminations / env`）+ **自由工作区 `workspace/`**；支持在 **嵌入式 VS Code** 与 **可视化配置面板** 间无缝切换，可视化改动直接生成干净 Python 源码并自动编译/干跑校验与回滚，默认前后端双重只读保护平台内核 |
 | **单一真源配置** | 实验参数定义在 Python `@dataclass`（`@register_experiment`），自动派生 Web 表单 Schema、CLI `--set` 覆盖、笛卡尔积 Sweep 矩阵与 `config_resolved.yaml` 快照；奖励权重与 `rewards.py` 单一真源联动且按文件 `mtime` 实时同步到面板 |
 | **语义列名 + 按名权重迁移** | `ObsPipeline` 自动生成带语义列名的 `interface_schema.json`，改观测项、换顺序或增减历史帧时，支持按列名精准迁移第一层权重与 Normalizer 统计量（新增列近零初始化、删除列自动裁剪），并可在启动前预览迁移映射 |
 | **30 秒冒烟体检** | 启动长训前一键跑 `smoke`：自动检测 `NaN/Inf`、第 0 步终止率、分列动作饱和率及每项奖励的 `abs_share_pct` 绝对占比，把量级炸裂和限位碰撞前置拦截 |
@@ -216,9 +264,10 @@ RoboRL-Studio/
 │   ├── tasks/                  # 可复用纯函数任务积木库（commands / rewards / terminations / terrains）
 │   ├── eval/                   # 统一物理评测、3D 视频渲染与 MuJoCo Sim2Sim 验证
 │   ├── onboarding.py           # 4 步机器人导入器（URDF / ZIP / USD 自动解析关节与支撑足印）
+│   ├── robot_visual_config.py  # 机器人 5 个固定入口的双向可视化读写引擎（AST 保留自定义 λ + 校验回滚）
 │   ├── course_manager.py       # 课程包生命周期管理（空白建课 / 深度派生消融 / 语法冒烟校验）
 │   ├── cli.py                  # 研究引擎命令行入口
-│   └── tests/                  # 38 项端到端与回归单测套件（纯 Mock 后端，无需 GPU）
+│   └── tests/                  # 39 项端到端与回归单测套件（纯 Mock 后端，无需 GPU）
 ├── scripts/
 │   ├── container_entrypoint.sh # Docker Compose 容器入口脚本（Git/VS Code/Xorg/Studio）
 │   ├── gateway.py              # 参数化 HTTP/WebSocket 反代网关（支持容器内置或宿主机反代）
@@ -237,11 +286,11 @@ RoboRL-Studio/
 ## Web 驾驶舱 6 大工作区
 
 1. **总览 (`#overview`)**：单机器人资产概览、自动识别 GPU 型号的硬件遥测、1/2 并发槽切换、最近运行与一键打开 4 步导入/重配向导。
-2. **代码开发 (`#code`)**：默认全宽嵌入 VS Code（`code-server` + Git 面板），顶栏单行提供 `[构型][传感器][观测][控制器][DR]`、`[课程 ▾]`（参数/场景/奖励/终止/环境）、`[算法/工作区 ▾]` 与 `[🔒 内核 ▾]` 一键跳转；支持随时切换轻量“快速编辑”。
+2. **代码开发 (`#code`)**：支持 **VS Code** 与 **可视化配置** 双模式无缝切换——VS Code 模式默认全宽聚焦工作区，顶栏单行提供 `[构型][传感器][观测][控制器][DR]`、`[课程 ▾]`、`[算法/工作区 ▾]` 与 `[🔒 内核 ▾]` 一键跳转；可视化配置模式覆盖全部 5 个固定入口（构型与关节 / 传感器 / 观测 / 控制器 / 域随机化），修改直接回写 `.py` 并自动校验。
 3. **启动训练 (`#launch`)**：由 `@dataclass` 自动生成的参数表单（修改 `rewards.py`/`config.py` 后自动热同步）、一键 **30 秒冒烟体检**、支持 **按列名热启动迁移预览**、以及多轴笛卡尔积 **Sweep 批量实验**。
 4. **训练监控 (`#jobs`)**：实时队列控制（暂停/继续/停止/删除）、可缩放平移 Canvas 训练曲线、分项奖励占比分析与实时日志流。
 5. **实验对比 (`#compare`)**：多 Run 曲线与物理指标横向对比、超参差异表，以及覆盖仓库全部改动文件的逐行 **Git/源码 Diff 视图**。
-6. **模型与导出 (`#models`)**：星标模型管理、VNC 3D 实时试跑、跨引擎 **MuJoCo Sim2Sim 一键复核与视频回放**、完整无滚动条的**左右分栏接口契约**，以及 **Python / C++17 SDK v2 Bundle 一键导出与下载**。
+6. **模型与导出 (`#models`)**：置顶最佳模型卡、模型库（标星/改名/标签/删除）、VNC 3D 实时试跑、跨引擎 **MuJoCo Sim2Sim 一键复核与视频回放**、完整无滚动条的**左右分栏接口契约**，以及 **Python / C++17 SDK v2 Bundle 一键导出与下载**。
 
 ---
 

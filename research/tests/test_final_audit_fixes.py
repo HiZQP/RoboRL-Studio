@@ -921,3 +921,119 @@ def test_readonly_core_blocks_source_save_and_lrelu_in_schema(monkeypatch: pytes
     with pytest.raises(ValueError, match="只读内核"):
         studio_api.save_research_source("core/config.py", "# blocked\n")
 
+
+def test_robot_visual_config_roundtrip_and_rollback() -> None:
+    """Round-trip read/write across all 5 robot fixed entry files + lambda preservation + rollback."""
+    import shutil
+    from robot_visual_config import read_robot_visual_config, write_robot_visual_config
+
+    src_dir = RESEARCH_DIR / "robots" / "wheel_biped_ref"
+    tmp_id = "ut_visual_cfg_bot"
+    dst_dir = RESEARCH_DIR / "robots" / tmp_id
+    if dst_dir.exists():
+        shutil.rmtree(dst_dir)
+    shutil.copytree(src_dir, dst_dir)
+
+    try:
+        # 1. Read baseline config
+        cfg = read_robot_visual_config(tmp_id)
+        assert cfg["ok"] is True
+        assert cfg["dof"] == 6
+        assert cfg["observations"]["separate_critic"] is True
+        pol_names = [t["name"] for t in cfg["observations"]["policy"]]
+        cri_names = [t["name"] for t in cfg["observations"]["critic"]]
+        assert "imu_rp" in pol_names
+        assert "base_height" in cri_names and "wheel_contact" in cri_names
+        imu_term = next(t for t in cfg["observations"]["policy"] if t["name"] == "imu_rp")
+        assert imu_term["kind"] == "expr" and "lambda s:" in imu_term["expr"]
+
+        # 2. Write spec.py (modify sim_dt, joint limit, add passive element, keep relative asset path)
+        sp = cfg["spec"]
+        sp["title"] = "Visual Config Edited Bot"
+        sp["joint_groups"][0]["joints"][0]["max_torque"] = 22.5
+        sp["passive_elements"].append(
+            {"type": "LinearDamping", "name": "ut_damp", "group": "wheels", "damping": 0.12, "stiffness": 0.0, "equilibrium": 0.0}
+        )
+        res_sp = write_robot_visual_config("spec", sp, tmp_id)
+        assert res_sp["ok"] is True
+        assert res_sp["config"]["spec"]["title"] == "Visual Config Edited Bot"
+        assert res_sp["config"]["spec"]["joint_groups"][0]["joints"][0]["max_torque"] == pytest.approx(22.5)
+        assert any(p["name"] == "ut_damp" for p in res_sp["config"]["spec"]["passive_elements"])
+        spec_src = (dst_dir / "spec.py").read_text(encoding="utf-8")
+        assert "_DIR /" in spec_src
+
+        # 3. Write sensors.py (add RayCasterSpec + tweak IMU noise)
+        sn = res_sp["config"]["sensors"]
+        sn["items"].append(
+            {
+                "type": "raycaster",
+                "name": "height_scan",
+                "size": [1.0, 0.8],
+                "resolution": 0.2,
+                "offset": [0.0, 0.0, 0.0],
+                "yaw_aligned": True,
+                "clip_range": [-2.0, 2.0],
+                "noise_std": 0.01,
+            }
+        )
+        res_sn = write_robot_visual_config("sensors", sn, tmp_id)
+        assert any(s["type"] == "raycaster" and s["name"] == "height_scan" for s in res_sn["config"]["sensors"]["items"])
+
+        # 4. Write observations.py (preserve lambdas + tweak history + add standard term)
+        ob = res_sn["config"]["observations"]
+        ob["policy"][0]["history"] = 3  # imu_rp lambda term -> history 3 (dim 6)
+        ob["policy"].append(
+            {
+                "name": "ut_torques",
+                "kind": "source",
+                "source": "motor_torque",
+                "group": "wheels",
+                "scale": 0.1,
+                "history": 1,
+                "noise_std": 0.0,
+                "unit": "N·m",
+            }
+        )
+        res_ob = write_robot_visual_config("observations", ob, tmp_id)
+        imu_after = next(t for t in res_ob["config"]["observations"]["policy"] if t["name"] == "imu_rp")
+        assert imu_after["kind"] == "expr" and "lambda s:" in imu_after["expr"]
+        assert imu_after["history"] == 3 and imu_after["dim"] == 6
+        ut_trq = next(t for t in res_ob["config"]["observations"]["policy"] if t["name"] == "ut_torques")
+        assert ut_trq["dim"] == 2
+
+        # 5. Write control.py (JointPositionMapper + per-joint kp list)
+        ct = res_ob["config"]["control"]
+        ct["delay_prob"] = 0.25
+        ct["groups"][0]["mapper_type"] = "JointPositionMapper"
+        ct["groups"][0]["mapper_scale"] = 0.8
+        ct["groups"][0]["kp"] = [70.0, 60.0, 70.0, 60.0]
+        res_ct = write_robot_visual_config("control", ct, tmp_id)
+        assert res_ct["config"]["control"]["delay_prob"] == pytest.approx(0.25)
+        assert res_ct["config"]["control"]["groups"][0]["mapper_type"] == "JointPositionMapper"
+        assert res_ct["config"]["control"]["groups"][0]["kp"] == [70.0, 60.0, 70.0, 60.0]
+
+        # 6. Write dr.py (enable ControlGainDR + MassPayloadDR)
+        dr = res_ct["config"]["dr"]
+        dr["control_gain"]["enabled"] = True
+        dr["control_gain"]["delay_prob"] = 0.4
+        dr["mass_payload"]["enabled"] = True
+        dr["mass_payload"]["mass_delta_range"] = [-0.25, 0.35]
+        res_dr = write_robot_visual_config("dr", dr, tmp_id)
+        assert res_dr["config"]["dr"]["control_gain"]["enabled"] is True
+        assert res_dr["config"]["dr"]["control_gain"]["delay_prob"] == pytest.approx(0.4)
+        assert res_dr["config"]["dr"]["mass_payload"]["enabled"] is True
+
+        # 7. Validation & rollback on invalid observations expression (original file must survive intact!)
+        obs_before = (dst_dir / "observations.py").read_text(encoding="utf-8")
+        bad_ob = res_dr["config"]["observations"]
+        bad_ob["policy"][0]["expr"] = "lambda s: s.non_existent_attr_xyz()"
+        with pytest.raises(ValueError):
+            write_robot_visual_config("observations", bad_ob, tmp_id)
+        assert (dst_dir / "observations.py").read_text(encoding="utf-8") == obs_before
+    finally:
+        for mod_k in [k for k in list(sys.modules) if k.startswith(f"robots.{tmp_id}")]:
+            sys.modules.pop(mod_k, None)
+        if dst_dir.exists():
+            shutil.rmtree(dst_dir, ignore_errors=True)
+
+

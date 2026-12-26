@@ -132,7 +132,7 @@
         <div class="codeTopLeft">
           <div class="modeSwitch" role="tablist">
             <button id="modeVscodeBtn" type="button" class="btnSm codeCompactBtn primary" data-edmode="vscode">VS Code</button>
-            <button id="modeQuickBtn" type="button" class="btnSm codeCompactBtn" data-edmode="quick">快速编辑</button>
+            <button id="modeVisualBtn" type="button" class="btnSm codeCompactBtn" data-edmode="visual">可视化配置</button>
           </div>
           <div id="codeQuickJump" class="codeQuickJump" aria-label="机器人固定入口与课程包快捷跳转">
             <span class="codeBarSep" aria-hidden="true"></span>
@@ -155,11 +155,6 @@
               <div id="qjCoreMenu" class="codeDropMenu codeDropMenuWide" role="menu" hidden></div>
             </div>
           </div>
-          <button id="codeSidebarToggle" type="button" class="btnSm codeCompactBtn" hidden title="隐藏 / 显示左侧文件栏">◧ 文件栏</button>
-          <span id="codeActiveFile" class="codeFilePill mono" hidden title="当前打开文件">未打开文件</span>
-          <span id="codeDirtyBadge" class="tag paused codeCompactTag" hidden>● 未保存</span>
-          <button id="quickReloadBtn" type="button" class="btnSm codeCompactBtn" hidden title="放弃本地改动并从磁盘重载">重载</button>
-          <button id="quickSaveBtn" type="button" class="btnSm codeCompactBtn primary" hidden disabled title="校验 Python 语法并原子保存 (Ctrl+S)">💾 保存</button>
         </div>
 
         <div class="codeTopRight">
@@ -202,36 +197,35 @@
       <div id="codeSmokeResult" class="codeSmokeStrip" hidden></div>
     </div>
 
-    <p id="quickSaveMsg" class="saveBanner" hidden></p>
-
-    <!-- Main Split: Pure VS Code-style File Explorer (236px, Quick Edit only) + Full-Height Editor -->
+    <!-- Main Area: Embedded VS Code or 5-Panel Visual Configuration -->
     <div class="codeSplit">
-      <aside id="codeSidebar" class="codeExplorer" aria-label="文件资源管理器" hidden>
-        <div class="expHead">
-          <span>文件</span>
-          <button id="codeSidebarRefresh" type="button" class="expIconBtn" title="刷新文件列表">↻</button>
-        </div>
-        <div id="codeModuleTree" class="expTree"></div>
-      </aside>
-
       <div class="codeMain">
-        <div id="quickEditorPane" class="quickEditorPane" hidden>
-          <div class="quickEditorShell">
-            <div class="quickEditorGrid">
-              <pre id="quickLineNums" class="quickLineNums" aria-hidden="true">1</pre>
-              <textarea id="quickEditorArea" class="quickCodeArea" spellcheck="false" wrap="off" placeholder="选择左侧文件开始编辑 (Ctrl+S 保存)"></textarea>
-            </div>
-            <div class="quickEditorFoot">
-              <span id="quickCursorPos" class="mono">Ln 1, Col 1</span>
-              <span id="quickLineCount" class="mono">1 行</span>
-              <span class="grow"></span>
-              <span id="quickLangBadge" class="mono">Python</span>
-            </div>
-          </div>
-        </div>
-
         <div id="vscodeWrap" class="vscodeFrameWrap">
           <iframe id="vscodeFrame" title="内嵌 VS Code 开发环境" allow="clipboard-read; clipboard-write"></iframe>
+        </div>
+
+        <div id="visualConfigPane" class="visualConfigPane" hidden>
+          <div class="vcTopBar">
+            <div class="vcTabs" id="vcTabs" role="tablist" aria-label="机器人固定入口可视化配置">
+              <button type="button" class="vcTab active" data-vc-sec="spec" role="tab">构型与关节</button>
+              <button type="button" class="vcTab" data-vc-sec="sensors" role="tab">传感器</button>
+              <button type="button" class="vcTab" data-vc-sec="observations" role="tab">观测</button>
+              <button type="button" class="vcTab" data-vc-sec="control" role="tab">控制器</button>
+              <button type="button" class="vcTab" data-vc-sec="dr" role="tab">域随机化</button>
+            </div>
+            <div class="vcTopRight">
+              <div id="vcUnitWrap" class="vcUnitToggle" hidden title="角度显示单位（保存回 spec.py 时始终换算为 rad）">
+                <button type="button" class="vcUnitBtn active" data-vc-unit="rad">rad</button>
+                <button type="button" class="vcUnitBtn" data-vc-unit="deg">deg</button>
+              </div>
+              <span id="vcDirtyBadge" class="tag paused codeCompactTag" hidden>未保存</span>
+              <button id="vcReloadBtn" type="button" class="btnSm" title="从磁盘重新读取当前机器人配置">重载</button>
+              <button id="vcOpenVscodeBtn" type="button" class="btnSm" title="在 VS Code 中打开对应 Python 源码">在 VS Code 打开 ↗</button>
+              <button id="vcSaveBtn" type="button" class="btnSm primary" disabled title="生成干净 Python 代码并执行编译与加载校验 (Ctrl+S)">保存修改</button>
+            </div>
+          </div>
+          <p id="vcStatusMsg" class="saveBanner" hidden></p>
+          <div id="vcBody" class="vcBody"></div>
         </div>
       </div>
     </div>
@@ -240,8 +234,8 @@
   <!-- ==================== 3. 启动训练 (launch) ==================== -->
   <section id="launch" class="tabSection" hidden>
     <div class="launchTopStrip">
-      <!-- Panel 1: 1. 选择课程 -->
-      <article class="launchTopCard">
+      <!-- Left Full Column: 1. 选择课程 -->
+      <article class="launchTopCard launchCoursesCard">
         <div class="row m0b">
           <h2>1. 选择课程</h2>
           <div class="actions m0">
@@ -252,49 +246,50 @@
         <div id="expCardsGrid" class="expCardsGrid"></div>
       </article>
 
-      <!-- Panel 2: 起点与热迁移 -->
-      <article class="launchTopCard launchTransferCard">
-        <div class="row m0b"><h2>起点与热迁移</h2></div>
-        <div class="launchTopFields">
-          <label class="m0">起点模式
-            <select id="mode">
-              <option value="scratch">从头训练</option>
-              <option value="transfer">热启动 · 加载已有模型</option>
-            </select>
-          </label>
-          <label id="inputWrap" class="m0" hidden>源模型
-            <select id="input"></select>
-          </label>
-          <div id="transferWrap" class="transferRow" hidden>
-            <label class="m0">迁移策略
-              <select id="transferMode">
-                <option value="auto">auto · 按列名对齐</option>
-                <option value="strict">strict · 严格一致</option>
-                <option value="none">none · 仅加载</option>
+      <!-- Right Column Stack: Top = 起点与热迁移 | Bottom = 提交与队列 -->
+      <div class="launchRightStack">
+        <article class="launchTopCard launchTransferCard">
+          <div class="row m0b"><h2>起点与热迁移</h2></div>
+          <div class="launchTopFields">
+            <label class="m0">起点模式
+              <select id="mode">
+                <option value="scratch">从头训练</option>
+                <option value="transfer">热启动 · 加载已有模型</option>
               </select>
             </label>
-            <button id="transferPreviewBtn" type="button" class="btnSm">列迁移预览</button>
+            <label id="inputWrap" class="m0" hidden>源模型
+              <select id="input"></select>
+            </label>
+            <div id="transferWrap" class="transferRow" hidden>
+              <label class="m0">迁移策略
+                <select id="transferMode">
+                  <option value="auto">auto · 按列名对齐</option>
+                  <option value="strict">strict · 严格一致</option>
+                  <option value="none">none · 仅加载</option>
+                </select>
+              </label>
+              <button id="transferPreviewBtn" type="button" class="btnSm">列迁移预览</button>
+            </div>
           </div>
-        </div>
-      </article>
+        </article>
 
-      <!-- Panel 3: 提交与队列 -->
-      <article class="launchTopCard launchSubmitCard">
-        <div class="row m0b">
-          <h2>提交与队列</h2>
-          <label class="check m0 fs12"><input id="autoJumpMonitor" type="checkbox" checked>提交后跳转监控</label>
-        </div>
-        <div id="plan" class="launchPlanCompact"></div>
-        <div class="launchActionPair">
-          <button id="smokeBtn" type="button" class="btnSm">⚡ 30 秒冒烟体检</button>
-          <button id="submit" type="button" class="btnSm primary">🚀 提交训练</button>
-        </div>
-        <div id="queueInlineBar" class="queueInlineBar">
-          <div id="queueSlotCtrl" class="queueInlineSlots"></div>
-          <small id="queueGateHint" class="muted"></small>
-        </div>
-        <div id="queue" class="launchQueueBox" hidden></div>
-      </article>
+        <article class="launchTopCard launchSubmitCard">
+          <div class="row m0b">
+            <h2>提交与队列</h2>
+            <label class="check m0 fs12"><input id="autoJumpMonitor" type="checkbox" checked>提交后跳转监控</label>
+          </div>
+          <div id="plan" class="launchPlanCompact"></div>
+          <div class="launchActionPair">
+            <button id="smokeBtn" type="button" class="btnSm">⚡ 30 秒冒烟体检</button>
+            <button id="submit" type="button" class="btnSm primary">🚀 提交训练</button>
+          </div>
+          <div id="queueInlineBar" class="queueInlineBar">
+            <div id="queueSlotCtrl" class="queueInlineSlots"></div>
+            <small id="queueGateHint" class="muted"></small>
+          </div>
+          <div id="queue" class="launchQueueBox" hidden></div>
+        </article>
+      </div>
     </div>
 
     <!-- Full-width collapsible transfer preview band (shown when hot-start preview runs) -->
@@ -397,18 +392,18 @@
     </article>
 
     <div id="inspectorBody" class="modelsInspectorWrap" hidden>
-      <!-- Row 1 (VERY TOP, full width): Active Model Header & Action Bar (golden ONLY when viewing the best model) -->
-      <article id="modelInspector" class="modelActionCard">
+      <!-- Row 1 (VERY TOP, full width): Always Pinned Golden Best Model Card -->
+      <article id="modelInspector" class="modelActionCard modelHeroGold">
         <div class="insHeroStack">
           <div class="insHeroTopRow">
             <div class="insTitleRow">
-              <h2 id="insName">—</h2>
+              <span class="modelNameGroup">
+                <h2 id="insName">—</h2>
+                <button id="insRenameBtn" type="button" class="renamePenBtn heroPen" title="重命名模型" aria-label="重命名模型"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.6 2.4a1.4 1.4 0 0 1 2 2L5.4 12.6 2 13.5l.9-3.4 8.7-7.7z"/><path d="M10 4l2 2"/></svg></button>
+              </span>
               <span id="insBadges" class="insBadges"></span>
             </div>
-            <div class="insTopRight">
-              <button id="insJumpBestBtn" type="button" class="bestJumpBtn" hidden></button>
-              <span id="insScorePill" class="insScorePill" hidden></span>
-            </div>
+            <span id="insScorePill" class="insScorePill" hidden></span>
           </div>
           <small id="insSub" class="mono muted insSubLine"></small>
           <div class="insBarActions">
@@ -423,13 +418,47 @@
         </div>
       </article>
 
-      <!-- Row 2 (MIDDLE, 50/50 2-column grid): Left = 模型导出 + 模型库 | Right = MuJoCo Sim2Sim 验证 -->
+      <!-- Row 2 (MIDDLE, 50/50 2-column grid): Left = 模型库 (full height) | Right = MuJoCo Sim2Sim (top) + 模型导出 (bottom) -->
       <div class="modelsRow2Grid">
-        <div class="modelsLeftStack">
-          <!-- Left Top: Compact 模型导出 (zero SDK file pill wall) -->
+        <!-- Left Full Column: 模型库 (<N>) selectable list -->
+        <article class="modelPanelCard modelsLibCard">
+          <div class="row m0b">
+            <h3>模型库 <small id="modelsCount" class="muted"></small></h3>
+            <div class="actions m0">
+              <label class="inlineMini">排序
+                <select id="modelSort">
+                  <option value="score">按物理评分</option>
+                  <option value="time">按更新时间</option>
+                </select>
+              </label>
+              <label class="check m0 fs12"><input id="starOnly" type="checkbox">仅看星标</label>
+            </div>
+          </div>
+          <div id="modelsList" class="modelsListVertical"></div>
+        </article>
+
+        <!-- Right Column Stack: Top = MuJoCo Sim2Sim 验证 | Bottom = 模型导出 -->
+        <div class="modelsRightStack">
+          <article class="modelPanelCard modelsSimCard">
+            <div class="row m0b">
+              <div class="modelCardHeadTitle">
+                <h3>MuJoCo Sim2Sim 验证</h3>
+                <small id="simFor" class="mono muted"></small>
+              </div>
+              <div class="actions m0">
+                <span id="simHeadBadges" class="actions m0"></span>
+                <button id="simRunBtn" type="button" class="btnSm">验证</button>
+              </div>
+            </div>
+            <div id="sim2simBox"></div>
+          </article>
+
           <article class="modelPanelCard modelExportCard">
             <div class="row m0b">
-              <h3>模型导出</h3>
+              <div class="modelCardHeadTitle">
+                <h3>模型导出</h3>
+                <small id="exportFor" class="mono muted"></small>
+              </div>
               <span id="expHeadBadges" class="actions m0"></span>
             </div>
             <div class="actions m0 insExportControls mt8">
@@ -443,33 +472,7 @@
             </div>
             <div id="exportBox"></div>
           </article>
-
-          <!-- Left Bottom: 模型库 (<N>) selectable list -->
-          <article class="modelPanelCard modelsLibCard">
-            <div class="row m0b">
-              <h3>模型库 <small id="modelsCount" class="muted"></small></h3>
-              <div class="actions m0">
-                <label class="inlineMini">排序
-                  <select id="modelSort">
-                    <option value="score">按物理评分</option>
-                    <option value="time">按更新时间</option>
-                  </select>
-                </label>
-                <label class="check m0 fs12"><input id="starOnly" type="checkbox">仅看星标</label>
-              </div>
-            </div>
-            <div id="modelsList" class="modelsListVertical"></div>
-          </article>
         </div>
-
-        <!-- Right Column: MuJoCo Sim2Sim 验证 -->
-        <article class="modelPanelCard modelsSimCard">
-          <div class="row m0b">
-            <h3>MuJoCo Sim2Sim 验证</h3>
-            <span id="simHeadBadges" class="actions m0"></span>
-          </div>
-          <div id="sim2simBox"></div>
-        </article>
       </div>
 
       <!-- Row 3 (BOTTOM, FULL WIDTH, ZERO SCROLLBARS): 接口契约 (Left = 输入维度 | Right = 输出维度) -->
