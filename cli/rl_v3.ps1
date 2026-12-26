@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-RoboRL-Studio (RL-Lab v3) CLI wrapper for PowerShell (forwards to rl_v3.py).
+URDT (Universal Robot Development & Training Platform) CLI wrapper for PowerShell (forwards to rl_v3.py).
 Examples:
   .\rl_v3.ps1 status
   .\rl_v3.ps1 list

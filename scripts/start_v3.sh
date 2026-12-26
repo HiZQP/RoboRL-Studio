@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Parameterized start/stop/status manager for RoboRL-Studio (RL-Lab v3).
+# Parameterized start/stop/status manager for URDT (Universal Robot Development & Training Platform).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +11,7 @@ fi
 
 RL_V3_HOST_DIR="${RL_V3_HOST_DIR:-${_DEFAULT_HOST_DIR}}"
 RL_V3_CONTAINER_DIR="${RL_V3_CONTAINER_DIR:-/workspace/v3}"
-RL_CONTAINER="${RL_CONTAINER:-robo-rl-studio}"
+RL_CONTAINER="${RL_CONTAINER:-urdt}"
 RL_HOST_RESEARCH_DIR="${RL_HOST_RESEARCH_DIR:-${RL_V3_HOST_DIR}/research}"
 if [ -z "${RL_SSH_HOST:-}" ]; then
     _DETECTED_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"

@@ -2640,7 +2640,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             "deleted_files": del_f,
         }
         instance = {
-            "container": os.environ.get("RL_CONTAINER", "robo-rl-studio"),
+            "container": os.environ.get("RL_CONTAINER", "urdt"),
             "ssh_host": os.environ.get("RL_SSH_HOST", "user@your-server"),
             "host_research_dir": os.environ.get(
                 "RL_HOST_RESEARCH_DIR", str(RESEARCH_DIR)

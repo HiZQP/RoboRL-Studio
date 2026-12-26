@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Portable Docker Compose entrypoint for RoboRL-Studio (GPU Isaac Lab & CPU Mock images).
+# Portable Docker Compose entrypoint for URDT (GPU Isaac Lab & CPU Mock images).
 set -euo pipefail
 
 V3_DIR="${RL_V3_ROOT:-/workspace/v3}"
@@ -49,14 +49,14 @@ configure_git_and_vscode() {
         "${git_bin}" config --system --replace-all safe.directory "${V3_DIR}" 2>/dev/null || true
         "${git_bin}" config --system --add safe.directory "${V3_DIR}/research" 2>/dev/null || true
         "${git_bin}" config --system --add safe.directory "*" 2>/dev/null || true
-        "${git_bin}" config --system user.name >/dev/null 2>&1 || "${git_bin}" config --system user.name "RoboRL-Studio" 2>/dev/null || true
-        "${git_bin}" config --system user.email >/dev/null 2>&1 || "${git_bin}" config --system user.email "roborl-studio@local" 2>/dev/null || true
+        "${git_bin}" config --system user.name >/dev/null 2>&1 || "${git_bin}" config --system user.name "URDT" 2>/dev/null || true
+        "${git_bin}" config --system user.email >/dev/null 2>&1 || "${git_bin}" config --system user.email "urdt@local" 2>/dev/null || true
         "${git_bin}" config --system init.defaultBranch main 2>/dev/null || true
     else
         "${git_bin}" config --global --get-all safe.directory 2>/dev/null | grep -Fxq "${V3_DIR}/research" || "${git_bin}" config --global --add safe.directory "${V3_DIR}/research" 2>/dev/null || true
         "${git_bin}" config --global --get-all safe.directory 2>/dev/null | grep -Fxq "*" || "${git_bin}" config --global --add safe.directory "*" 2>/dev/null || true
-        "${git_bin}" config --global user.name >/dev/null 2>&1 || "${git_bin}" config --global user.name "RoboRL-Studio" 2>/dev/null || true
-        "${git_bin}" config --global user.email >/dev/null 2>&1 || "${git_bin}" config --global user.email "roborl-studio@local" 2>/dev/null || true
+        "${git_bin}" config --global user.name >/dev/null 2>&1 || "${git_bin}" config --global user.name "URDT" 2>/dev/null || true
+        "${git_bin}" config --global user.email >/dev/null 2>&1 || "${git_bin}" config --global user.email "urdt@local" 2>/dev/null || true
     fi
     "${SYS_PY}" - "${V3_DIR}/data/code-server-data/User/settings.json" "${git_bin}" <<'PY' 2>/dev/null || true
 import json, sys

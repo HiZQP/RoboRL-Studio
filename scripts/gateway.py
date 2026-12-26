@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""RoboRL-Studio (RL-Lab v3) parameterized host gateway (1 Docker = 1 Robot).
+"""URDT (Universal Robot Development & Training Platform) parameterized host gateway (1 Docker = 1 Robot).
 
 Standalone stdlib-only HTTP/1.1 & WebSocket reverse proxy (including HTTP 206
 byte-range video streaming and 105 MiB model uploads) that bridges host requests
-to a RoboRL-Studio Docker container over the Docker bridge:
+to a URDT Docker container over the Docker bridge:
   - / and /api/*        -> <container_ip>:<studio_port>  (Studio API + Web Cockpit)
   - /tensorboard/*      -> <container_ip>:<tb_port>      (TensorBoard with --path_prefix /tensorboard)
   - /vnc/*              -> <container_ip>:<vnc_port>     (noVNC HTTP + WebSocket, strips /vnc)
@@ -28,7 +28,7 @@ from typing import Optional
 
 DEFAULT_BIND = os.environ.get("RL_BIND", "0.0.0.0")
 DEFAULT_PANEL_PORT = int(os.environ.get("RL_PANEL_PORT", "18092"))
-DEFAULT_CONTAINER = os.environ.get("RL_CONTAINER", "robo-rl-studio")
+DEFAULT_CONTAINER = os.environ.get("RL_CONTAINER", "urdt")
 DEFAULT_UPSTREAM_HOST = os.environ.get("RL_UPSTREAM_HOST", "").strip()
 DEFAULT_STUDIO_PORT = int(os.environ.get("RL_STUDIO_PORT", "8192"))
 DEFAULT_TB_PORT = int(os.environ.get("RL_TB_PORT", "6009"))
@@ -366,7 +366,7 @@ def build_arg_parser(
     default_vnc_port: int = DEFAULT_VNC_PORT,
     default_code_port: int = DEFAULT_CODE_PORT,
 ) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="RoboRL-Studio parameterized HTTP/WebSocket gateway")
+    parser = argparse.ArgumentParser(description="URDT parameterized HTTP/WebSocket gateway")
     parser.add_argument("--bind", "--host", dest="bind", default=default_bind, help=f"Bind address (env RL_BIND, default {default_bind})")
     parser.add_argument("--panel-port", "--port", dest="panel_port", type=int, default=default_panel_port, help=f"Listen port (env RL_PANEL_PORT, default {default_panel_port})")
     parser.add_argument("--container", default=default_container, help=f"Docker container name when resolving bridge IP (env RL_CONTAINER, default {default_container})")

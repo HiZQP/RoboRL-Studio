@@ -1,4 +1,4 @@
-# RoboRL-Studio (RL-Lab v3) — One-Command Docker Compose Deployment (NVIDIA GPU + Isaac Lab)
+# URDT (Universal Robot Development & Training Platform) — One-Command Docker Compose Deployment (NVIDIA GPU + Isaac Lab)
 #
 # Quick Start:
 #   cp .env.example .env          # Set RL_DOCKER_IMAGE to your Isaac Lab Docker image
@@ -8,11 +8,11 @@
 # For zero-GPU CPU/Mock evaluation & UI preview, use:
 #   docker compose -f docker-compose.cpu.yml up -d --build
 
-name: ${RL_PROJECT_NAME:-robo-rl-studio}
+name: ${RL_PROJECT_NAME:-urdt}
 
 services:
   studio:
-    container_name: ${RL_CONTAINER:-robo-rl-studio}
+    container_name: ${RL_CONTAINER:-urdt}
     image: ${RL_DOCKER_IMAGE:-robot-training:lab2.0.2-ppo-native}
     init: true
     restart: unless-stopped
@@ -34,7 +34,7 @@ services:
       RL_V3_ROOT: /workspace/v3
       RL_RESEARCH_DIR: /workspace/v3/research
       RL_DATA_DIR: /workspace/v3/data
-      RL_CONTAINER: "${RL_CONTAINER:-robo-rl-studio}"
+      RL_CONTAINER: "${RL_CONTAINER:-urdt}"
       RL_SSH_HOST: "${RL_SSH_HOST:-user@your-server}"
       RL_HOST_RESEARCH_DIR: "${RL_HOST_RESEARCH_DIR:-/workspace/v3/research}"
       RL_PANEL_PORT: "${RL_PANEL_PORT:-18092}"

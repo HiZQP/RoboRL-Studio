@@ -1,12 +1,13 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="96" height="96" alt="机器人 RL 研训台 Logo">
+  <img src="docs/assets/logo.svg" width="96" height="96" alt="URDT Logo">
 </p>
 
-<h1 align="center">机器人 RL 研训台 (RoboRL-Studio)</h1>
+<h1 align="center">URDT · 通用机器人开发训练平台</h1>
 
 <p align="center">
-  <strong>面向机器人强化学习研究与快速试错的一体化实验平台（架构版本 RL-Lab v3）</strong><br>
-  改构型 · 改观测 · 改控制 · 30 秒冒烟体检 · 热启动权重迁移 · 全链路溯源对比 · MuJoCo Sim2Sim · Python / C++17 零依赖部署 SDK
+  <strong>Universal Robot Development &amp; Training Platform</strong><br>
+  面向任意形态机器人的开发、仿真训练与快速试错一体化平台<br>
+  改构型 · 改观测 · 改控制 · 可视化配置 · 30 秒冒烟体检 · 热启动权重迁移 · 全链路溯源对比 · MuJoCo Sim2Sim · Python / C++17 零依赖部署 SDK
 </p>
 
 <p align="center">
@@ -38,14 +39,14 @@
 > **前提条件**：宿主机已安装 Docker Compose v2 与 NVIDIA Container Toolkit，并具备包含 Isaac Sim / Isaac Lab、PyTorch（及可选 MuJoCo）的镜像。
 
 ```bash
-git clone https://github.com/HiZQP/RoboRL-Studio.git
-cd RoboRL-Studio
+git clone https://github.com/HiZQP/URDT.git
+cd URDT
 
 # 1. 复制配置模板，并把 RL_DOCKER_IMAGE 改为你的 Isaac Lab 镜像名
 cp .env.example .env
 #    可选调整：RL_PANEL_PORT=18092 / RL_MEM_LIMIT=24g / RL_CPUS=16 / RL_GPU_COUNT=all
 
-# 2. 一键启动整套研训台
+# 2. 一键启动整套平台
 docker compose up -d
 
 # 3. 查看启动日志与健康状态
@@ -68,8 +69,8 @@ docker compose logs -f studio
 如果你当前电脑没有 NVIDIA GPU 或 Isaac Sim 镜像，只想先上手体验完整 6 页签 Web 驾驶舱、4 步机器人导入向导、课程包管理、Mock 冒烟体检 / PPO 训练、多文件 Diff 与 ONNX + Python/C++17 SDK 导出：
 
 ```bash
-git clone https://github.com/HiZQP/RoboRL-Studio.git
-cd RoboRL-Studio
+git clone https://github.com/HiZQP/URDT.git
+cd URDT
 
 docker compose -f docker-compose.cpu.yml up -d --build
 # 打开 http://localhost:18092/
@@ -186,7 +187,7 @@ PYTHONPATH=research python research/cli.py smoke wheel_biped_pd --sim-backend mo
 - 实验跑多了分不清“上次 85 分的模型到底改了哪几行代码和哪几个参数”；
 - 模型训完后，还要手工对齐关节顺序、零位偏移、观测缩放、历史帧拼接，才能搬到 MuJoCo 或实车 C++ 代码里。
 
-**机器人 RL 研训台 (RoboRL-Studio)** 围绕 **“修改想法 → 30 秒体检 → 训练 / Sweep → 对比复盘 → Sim2Sim 复核 → SDK 导出”** 这一完整研究闭环设计，并遵循 **「1 Docker = 1 Robot」** 的单机器人隔离理念，让研究者只关注自己的机器人、课程与算法代码，无需替平台维护复杂的配置与胶水。
+**URDT（通用机器人开发训练平台）** 围绕 **“修改想法 → 30 秒体检 → 训练 / Sweep → 对比复盘 → Sim2Sim 复核 → SDK 导出”** 这一完整研究闭环设计，并遵循 **「1 Docker = 1 Robot」** 的单机器人隔离理念，让研究者只关注自己的机器人、课程与算法代码，无需替平台维护复杂的配置与胶水。
 
 ---
 
@@ -231,7 +232,7 @@ flowchart LR
 ## 目录结构（三层用户开发视图）
 
 ```text
-RoboRL-Studio/
+URDT/
 ├── docker-compose.yml          # GPU Isaac Lab 一键部署配置（单端口内置网关）
 ├── docker-compose.cpu.yml      # 零 GPU CPU / Mock 快速体验部署配置
 ├── Dockerfile.cpu              # CPU / Mock 轻量镜像构建文件
@@ -296,7 +297,7 @@ RoboRL-Studio/
 
 ## 远程零依赖 CLI (`cli/rl_v3.py`)
 
-`cli/rl_v3.py` 仅依赖 Python 标准库，可在本地 Windows / macOS / Linux 直接操控远程研训台：
+`cli/rl_v3.py` 仅依赖 Python 标准库，可在本地 Windows / macOS / Linux 直接操控远程平台：
 
 ```bash
 export RL_V3_URL="http://<server-ip>:18092"   # Windows PowerShell: $env:RL_V3_URL="http://<server-ip>:18092"

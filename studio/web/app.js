@@ -1,4 +1,4 @@
-/* RoboRL-Studio (RL-Lab v3) · Researcher-Centric 6-Tab Cockpit (light palette, single-robot mode) */
+/* URDT (Universal Robot Development & Training Platform) · 6-Tab Cockpit */
 (() => {
   "use strict";
 
@@ -1030,12 +1030,12 @@
       }
       meta.content = isDark ? "dark" : "light";
 
-      let style = doc.getElementById("roborl-vscode-cursor-fix");
+      let style = doc.getElementById("urdt-vscode-cursor-fix");
       if (!style) {
         if (!S._crispBeamLight) S._crispBeamLight = buildHiDpiCursorRule("#000000", "#ffffff");
         if (!S._crispBeamDark) S._crispBeamDark = buildHiDpiCursorRule("#ffffff", "#000000");
         style = doc.createElement("style");
-        style.id = "roborl-vscode-cursor-fix";
+        style.id = "urdt-vscode-cursor-fix";
         style.textContent = `
           html, body { color-scheme: light; background-color: #ffffff; }
           .monaco-workbench.vs,

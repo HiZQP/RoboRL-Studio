@@ -1,4 +1,4 @@
-# Lightweight CPU/Mock image for trying RoboRL-Studio without NVIDIA GPU / Isaac Sim.
+# Lightweight CPU/Mock image for trying URDT without NVIDIA GPU / Isaac Sim.
 FROM python:3.10-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \

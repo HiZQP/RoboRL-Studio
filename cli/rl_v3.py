@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""RoboRL-Studio (RL-Lab v3) Local CLI client (zero third-party dependencies).
+"""URDT (Universal Robot Development & Training Platform) Local CLI client (zero third-party dependencies).
 
-Talks directly over HTTP to the RoboRL-Studio host gateway (default http://localhost:18092/api/..., override via RL_V3_URL or --url).
+Talks directly over HTTP to the URDT host gateway (default http://localhost:18092/api/..., override via RL_V3_URL or --url).
 Examples:
   python rl_v3.py status
   python rl_v3.py list
@@ -155,7 +155,7 @@ class StudioClient:
             raise RuntimeError(f"HTTP {exc.code} {method} {path}: {msg}") from None
         except urllib.error.URLError as exc:
             raise RuntimeError(
-                f"Cannot reach RoboRL-Studio server at {self.base_url} ({exc.reason}). "
+                f"Cannot reach URDT server at {self.base_url} ({exc.reason}). "
                 f"Ensure gateway.py and studio.service are running."
             ) from None
 

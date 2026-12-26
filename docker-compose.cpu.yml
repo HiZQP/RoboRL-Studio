@@ -1,4 +1,4 @@
-# RoboRL-Studio (RL-Lab v3) — Zero-GPU CPU / Mock Preview Deployment
+# URDT (Universal Robot Development & Training Platform) — Zero-GPU CPU / Mock Preview Deployment
 #
 # Try the full 6-Tab Web Cockpit, 4-Step Robot Onboarding, Course Manager,
 # Mock PPO training / smoke check, Multi-File Diff, and ONNX + Python/C++17 SDK export
@@ -7,11 +7,11 @@
 #   docker compose -f docker-compose.cpu.yml up -d --build
 #   # Open http://localhost:18092/
 
-name: ${RL_PROJECT_NAME:-robo-rl-studio-cpu}
+name: ${RL_PROJECT_NAME:-urdt-cpu}
 
 services:
   studio:
-    container_name: ${RL_CONTAINER:-robo-rl-studio-cpu}
+    container_name: ${RL_CONTAINER:-urdt-cpu}
     build:
       context: .
       dockerfile: Dockerfile.cpu
@@ -25,7 +25,7 @@ services:
       RL_V3_ROOT: /workspace/v3
       RL_RESEARCH_DIR: /workspace/v3/research
       RL_DATA_DIR: /workspace/v3/data
-      RL_CONTAINER: "${RL_CONTAINER:-robo-rl-studio-cpu}"
+      RL_CONTAINER: "${RL_CONTAINER:-urdt-cpu}"
       RL_PANEL_PORT: "${RL_PANEL_PORT:-18092}"
       RL_EMBEDDED_GATEWAY: "1"
       RL_EMBEDDED_GATEWAY_PORT: "18092"

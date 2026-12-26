@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" width="96" height="96" alt="RoboRL-Studio Logo">
+  <img src="docs/assets/logo.svg" width="96" height="96" alt="URDT Logo">
 </p>
 
-<h1 align="center">RoboRL-Studio (RL-Lab v3)</h1>
+<h1 align="center">URDT — Universal Robot Development &amp; Training Platform</h1>
 
 <p align="center">
-  <strong>A Morphology-Agnostic Robotics RL Research, Rapid Prototyping, Sim2Sim &amp; Deployment Platform</strong><br>
-  Fast structural/observation/control iteration · 30s Smoke Diagnostics · Name-Based Weight Transfer · Full Provenance Diff · MuJoCo Sim2Sim · Python / C++17 SDK v2
+  <strong>通用机器人开发训练平台 · Morphology-Agnostic Robotics Development, RL Training, Sim2Sim &amp; Deployment Platform</strong><br>
+  Fast structural/observation/control iteration · Visual Config · 30s Smoke Diagnostics · Name-Based Weight Transfer · Full Provenance Diff · MuJoCo Sim2Sim · Python / C++17 SDK v2
 </p>
 
 <p align="center">
@@ -28,8 +28,8 @@ Uses the built-in single-port gateway (`RL_EMBEDDED_GATEWAY=1`) to serve the Web
 > **Prerequisites**: Docker Compose v2, NVIDIA Container Toolkit, and a Docker image containing Isaac Sim / Isaac Lab and PyTorch (plus optional MuJoCo).
 
 ```bash
-git clone https://github.com/HiZQP/RoboRL-Studio.git
-cd RoboRL-Studio
+git clone https://github.com/HiZQP/URDT.git
+cd URDT
 
 # 1. Configure your Isaac Lab image and resource limits
 cp .env.example .env
@@ -49,8 +49,8 @@ Open `http://<server-ip>:18092/` (health endpoint: `/api/health`). Manage with `
 Try the full 6-Tab Web Cockpit, 4-Step Robot Onboarding Wizard, Course Manager, Mock smoke check / PPO training, Multi-File Diff, and ONNX + Python/C++17 SDK export on any laptop (Windows / macOS / Linux) without an NVIDIA GPU or Isaac Sim image:
 
 ```bash
-git clone https://github.com/HiZQP/RoboRL-Studio.git
-cd RoboRL-Studio
+git clone https://github.com/HiZQP/URDT.git
+cd URDT
 
 docker compose -f docker-compose.cpu.yml up -d --build
 # Open http://localhost:18092/

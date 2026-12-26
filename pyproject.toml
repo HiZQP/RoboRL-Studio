@@ -1,7 +1,7 @@
 [project]
-name = "roborl-studio"
+name = "urdt"
 version = "3.0.0"
-description = "机器人 RL 研训台 (RoboRL-Studio) — Morphology-agnostic robotics RL research, rapid experimentation, Sim2Sim & deployment SDK platform"
+description = "URDT (Universal Robot Development & Training Platform / 通用机器人开发训练平台) — Morphology-agnostic robotics development, RL training, Sim2Sim & deployment SDK platform"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

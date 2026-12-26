@@ -1,6 +1,6 @@
-# RoboRL-Studio (RL-Lab v3) 架构与工程设计文档
+# URDT（通用机器人开发训练平台）架构与工程设计文档
 
-本文档面向希望深入理解、扩展或二次开发 **机器人 RL 研训台 (RoboRL-Studio)** 的研究者与工程师，说明各核心子系统的职责边界与数据契约。
+本文档面向希望深入理解、扩展或二次开发 **URDT（通用机器人开发训练平台 / Universal Robot Development & Training Platform）** 的研究者与工程师，说明各核心子系统的职责边界与数据契约。
 
 ---
 

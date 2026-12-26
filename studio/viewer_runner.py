@@ -127,7 +127,7 @@ class _DirectStormViewport:
             raise RuntimeError("GLFW initialization failed for OpenUSD Storm viewport")
         glfw.window_hint(glfw.VISIBLE, glfw.FALSE)
         self.gl_window = glfw.create_window(
-            self.width, self.height, "RoboRL-Studio Storm FBO", None, None
+            self.width, self.height, "URDT Storm FBO", None, None
         )
         if not self.gl_window:
             raise RuntimeError("OpenGL context creation failed for OpenUSD Storm viewport")

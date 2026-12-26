@@ -492,10 +492,10 @@ EOF
     "${GIT_BIN}" init -b main >/dev/null
     "${GIT_BIN}" config receive.denyCurrentBranch updateInstead
     "${GIT_BIN}" config core.sharedRepository group
-    "${GIT_BIN}" config user.name "RoboRL-Studio"
-    "${GIT_BIN}" config user.email "roborl-studio@local"
+    "${GIT_BIN}" config user.name "URDT"
+    "${GIT_BIN}" config user.email "urdt@local"
     "${GIT_BIN}" add -A
-    "${GIT_BIN}" commit -m "chore: initialize standalone RoboRL-Studio workspace for ${ROBOT_NAME}" >/dev/null
+    "${GIT_BIN}" commit -m "chore: initialize standalone URDT workspace for ${ROBOT_NAME}" >/dev/null
     find .git -type d -exec chmod g+rws {} + 2>/dev/null || true
 )
 
