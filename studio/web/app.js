@@ -1430,14 +1430,14 @@
     }
   }
 
-  function vscodeHasTab(baseName) {
+  function vscodeIsActiveTab(baseName) {
     try {
       const doc = $("vscodeFrame")?.contentDocument;
       if (!doc) return false;
-      const tabs = doc.querySelectorAll(".tabs-container .tab .label-name, .tabs-container .tab");
-      for (const el of tabs) {
-        if ((el.textContent || "").trim() === baseName) return true;
-      }
+      const act = doc.querySelector(".tabs-container .tab.active .label-name, .tabs-container .tab.active");
+      if (!act) return false;
+      const txt = (act.textContent || "").trim();
+      return txt === baseName || txt.startsWith(baseName);
     } catch (_e) { /* cross-origin */ }
     return false;
   }
@@ -1456,23 +1456,22 @@
     const baseName = rel.split("/").pop();
     const deadline = Date.now() + 18000;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 450));
       if (S._vsOpenSeq !== seq || S.codeMode !== "vscode") return;
-      if (vscodeHasTab(baseName)) return;
+      if (vscodeIsActiveTab(baseName)) return;
       if (vscodeWorkbenchReady()) {
-        await new Promise((r) => setTimeout(r, 700));
+        await new Promise((r) => setTimeout(r, 650));
         if (S._vsOpenSeq !== seq || S.codeMode !== "vscode") return;
-        if (vscodeHasTab(baseName)) return;
+        if (vscodeIsActiveTab(baseName)) return;
         try {
           await api("/api/code/open", {
             method: "POST",
             body: { path: rel, line: opts.line || 1, col: opts.col || 1, wait_fresh: false },
           });
         } catch (_e) { /* ignore */ }
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 1200));
         if (S._vsOpenSeq !== seq || S.codeMode !== "vscode") return;
-        if (vscodeHasTab(baseName)) return;
-        // One final retry in case workbench editor service finished late
+        if (vscodeIsActiveTab(baseName)) return;
         try {
           await api("/api/code/open", {
             method: "POST",

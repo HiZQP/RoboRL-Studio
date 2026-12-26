@@ -13,6 +13,7 @@ Serves /workspace/v3/studio/web/ static assets AND complete JSON REST API includ
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import difflib
 from email.parser import BytesParser
 from email.policy import default as email_default_policy
@@ -451,7 +452,12 @@ def _v3_code_server_pids() -> set[int]:
 
 
 def _v3_code_server_ipc_sockets() -> list[Path]:
-    """Return live listening /tmp/vscode-ipc-*.sock owned strictly by v3's code-server tree, newest first."""
+    """Return live listening /tmp/vscode-ipc-*.sock owned strictly by v3's code-server tree.
+
+    Prioritizes active `extensionHost` sockets first (newest first), followed by
+    main `code-server` sockets (newest first), so stale terminal/closed-tab sockets
+    never crowd out a live workbench window.
+    """
     if os.name != "posix":
         return []
     pids = _v3_code_server_pids()
@@ -473,8 +479,18 @@ def _v3_code_server_ipc_sockets() -> list[Path]:
     if not inode_to_sock:
         return []
 
-    owned: dict[str, Path] = {}
+    ext_host_pids: set[int] = set()
     for pid in pids:
+        try:
+            cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace")
+            if "--type=extensionHost" in cmd:
+                ext_host_pids.add(pid)
+        except OSError:
+            continue
+
+    owned: dict[str, tuple[bool, Path]] = {}
+    for pid in pids:
+        is_ext = pid in ext_host_pids
         fd_dir = Path(f"/proc/{pid}/fd")
         try:
             for fd in fd_dir.iterdir():
@@ -486,22 +502,26 @@ def _v3_code_server_ipc_sockets() -> list[Path]:
                     ino = target[8:-1]
                     sock_p = inode_to_sock.get(ino)
                     if sock_p is not None:
-                        owned[str(sock_p)] = sock_p
+                        key = str(sock_p)
+                        prev = owned.get(key)
+                        owned[key] = ((prev[0] if prev else False) or is_ext, sock_p)
         except OSError:
             continue
 
-    def _mtime(p: Path) -> float:
+    def _sort_key(item: tuple[bool, Path]) -> tuple[int, float]:
+        is_ext, p = item
         try:
-            return p.stat().st_mtime
+            mt = p.stat().st_mtime
         except OSError:
-            return 0.0
+            mt = 0.0
+        return (1 if is_ext else 0, mt)
 
-    candidates = sorted(owned.values(), key=_mtime, reverse=True)
+    candidates = [p for _is_ext, p in sorted(owned.values(), key=_sort_key, reverse=True)]
     live: list[Path] = []
-    for sock_p in candidates[:12]:
+    for sock_p in candidates[:32]:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.2)
+                s.settimeout(0.15)
                 s.connect(str(sock_p))
             live.append(sock_p)
         except OSError:
@@ -509,15 +529,25 @@ def _v3_code_server_ipc_sockets() -> list[Path]:
     return live
 
 
-def _dispatch_code_goto(goto_target: str, sockets: list[Path]) -> str | None:
+def _dispatch_code_goto(goto_target: str, sockets: list[Path]) -> list[str]:
+    """Broadcast `--reuse-window --goto` across all live IPC sockets in parallel.
+
+    code-server often retains multiple live IPC sockets (stale closed tabs, PTY
+    hooks, or multiple open browser tabs) that all return exit code 0 even when
+    only one of them maps to the user's active workbench iframe. Broadcasting in
+    parallel ensures every live workbench receives the jump in ~150-250ms.
+    """
+    if not sockets:
+        return []
     cli_bin = (
         CODE_SERVER_REMOTE_CLI
         if (CODE_SERVER_REMOTE_CLI.is_file() and os.access(CODE_SERVER_REMOTE_CLI, os.X_OK))
         else CODE_SERVER_BIN
     )
     if not (cli_bin.is_file() and os.access(cli_bin, os.X_OK)):
-        return None
-    for sock_p in sockets:
+        return []
+
+    def _send_one(sock_p: Path) -> str | None:
         env = dict(os.environ, VSCODE_IPC_HOOK_CLI=str(sock_p))
         try:
             res = subprocess.run(
@@ -530,8 +560,20 @@ def _dispatch_code_goto(goto_target: str, sockets: list[Path]) -> str | None:
             if res.returncode == 0:
                 return str(sock_p)
         except (OSError, subprocess.SubprocessError):
-            continue
-    return None
+            pass
+        return None
+
+    targets = list(sockets[:24])
+    if len(targets) == 1:
+        hit = _send_one(targets[0])
+        return [hit] if hit else []
+
+    succeeded: list[str] = []
+    with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
+        for res in pool.map(_send_one, targets):
+            if res:
+                succeeded.append(res)
+    return succeeded
 
 # Single-flight deduplication & ckpt SHA-256 caching for export / sim2sim
 _CKPT_SHA_LOCK = threading.Lock()
@@ -3515,12 +3557,13 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         existing = _v3_code_server_ipc_sockets()
         if not wait_fresh and existing:
-            used = _dispatch_code_goto(goto_str, existing[:3])
+            used = _dispatch_code_goto(goto_str, existing)
             if used:
                 return self._send_json(
                     {
                         "ok": True,
                         "opened": "ipc",
+                        "dispatched": len(used),
                         "path": rel,
                         "line": line,
                         "col": col,
@@ -3547,7 +3590,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             if _CODE_OPEN_SEQ == my_seq:
                 current = _v3_code_server_ipc_sockets()
                 if current:
-                    _dispatch_code_goto(goto_str, current[:2])
+                    _dispatch_code_goto(goto_str, current)
 
         threading.Thread(target=_wait_and_open, daemon=True).start()
         return self._send_json(
